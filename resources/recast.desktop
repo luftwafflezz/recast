@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Recast
+GenericName=Media Converter
+Comment=Convert, trim, merge and subtitle media with FFmpeg
+Exec=recast %F
+Icon=recast
+Terminal=false
+Categories=AudioVideo;AudioVideoEditing;Qt;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;audio/mpeg;audio/mp4;audio/flac;audio/x-wav;audio/ogg;
