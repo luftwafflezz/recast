@@ -192,7 +192,7 @@ void GifPage::updateState()
     }
 
     const GifOptions current = options();
-    const CommandResult result = Commands::gif(m_source->media(), current);
+    const CommandResult result = checkedByFfmpeg(Commands::gif(m_source->media(), current));
     commandPreview()->showResult(result, outputPath());
     primaryButton()->setEnabled(engineReady() && result.ok() && !outputPath().isEmpty());
 
@@ -212,7 +212,7 @@ void GifPage::queueJob()
 {
     if (!m_source->hasMedia())
         return;
-    const CommandResult result = Commands::gif(m_source->media(), options());
+    const CommandResult result = checkedByFfmpeg(Commands::gif(m_source->media(), options()));
     if (!result.ok())
         return;
     Job job = makeJob(result, {m_source->media().path}, outputPath());

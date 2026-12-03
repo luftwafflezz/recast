@@ -5,6 +5,7 @@
 #include "core/outputnaming.h"
 #include "core/subtitletext.h"
 #include "core/timefmt.h"
+#include "core/toolchain.h"
 #include "ui/toolicons.h"
 #include "ui/uiutil.h"
 #include "ui/widgets/commandpreview.h"
@@ -328,6 +329,7 @@ SubtitleOptions SubtitlePage::options() const
     options.language = m_language->text().trimmed();
     options.makeDefault = m_makeDefault->isChecked();
     options.quality = m_quality->currentData().toInt();
+    options.scaleByReference = ctx().toolchain->scaleTakesReference();
     return options;
 }
 
@@ -546,7 +548,7 @@ void SubtitlePage::updateState()
         && !QFileInfo(current.subtitleFile).isFile())
         result.error = tr("The subtitle file was not found");
     else
-        result = Commands::subtitles(media, current);
+        result = checkedByFfmpeg(Commands::subtitles(media, current));
     if (result.ok() && imageTrack)
         result.notes << tr("This track holds pictures of text (as on Blu-ray and DVD), so size and position can't be changed.");
     if (result.ok() && !current.charset.isEmpty())
@@ -597,7 +599,7 @@ void SubtitlePage::queueJob()
         return;
     const MediaInfo& media = m_source->media();
     const SubtitleOptions current = options();
-    const CommandResult result = Commands::subtitles(media, current);
+    const CommandResult result = checkedByFfmpeg(Commands::subtitles(media, current));
     if (!result.ok())
         return;
     QStringList inputs{media.path};

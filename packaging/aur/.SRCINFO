@@ -1,0 +1,24 @@
+pkgbase = recast-git
+	pkgdesc = Qt front end for FFmpeg: convert, trim, make GIFs, extract audio, merge and subtitle media
+	pkgver = 0.1.0.r1.g30070ab
+	pkgrel = 1
+	url = https://github.com/luftwafflezz/recast
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cmake
+	makedepends = git
+	makedepends = ninja
+	depends = ffmpeg
+	depends = glibc
+	depends = hicolor-icon-theme
+	depends = libgcc
+	depends = libstdc++
+	depends = qt6-base
+	depends = qt6-svg
+	provides = recast
+	conflicts = recast
+	source = recast::git+https://github.com/luftwafflezz/recast.git
+	sha256sums = SKIP
+
+pkgname = recast-git

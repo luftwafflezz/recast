@@ -94,8 +94,14 @@ bool isPictureSubtitleFile(const QString& path)
 // video (a 1920x1080 Blu-ray track over a smaller encode); unscaled they land
 // off-screen, so they are scaled to the video's own frame size, with the video
 // as the reference. Ends with an unlabelled overlay, for the caller to finish.
-QString pictureSubtitleOverlay(const QString& videoInput, const QString& subtitleInput)
+// Before FFmpeg 7.1 scale takes no reference input, and scale2ref (deprecated
+// since) does the same: it passes the video through as its second output, and
+// its iw and ih are the video's size, not the subtitles'.
+QString pictureSubtitleOverlay(const QString& videoInput, const QString& subtitleInput, bool scaleByReference)
 {
+    if (!scaleByReference)
+        return QLatin1Char('[') + subtitleInput + QStringLiteral("][") + videoInput
+            + QStringLiteral("]scale2ref=w=iw:h=ih[subs][main];[main][subs]overlay");
     return QLatin1Char('[') + videoInput + QStringLiteral("]split[main][ref];[") + subtitleInput
         + QStringLiteral("][ref]scale=rw:rh[subs];[main][subs]overlay");
 }
@@ -1143,7 +1149,8 @@ CommandResult subtitles(const MediaInfo& input, const SubtitleOptions& options)
             // long (verified with FFmpeg 9). "pass" ends the output with the video.
             result.args << "-filter_complex"
                         << pictureSubtitleOverlay(QStringLiteral("0:v:%1").arg(video->typeIndex),
-                                                  QStringLiteral("0:s:%1").arg(options.track))
+                                                  QStringLiteral("0:s:%1").arg(options.track),
+                                                  options.scaleByReference)
                                + QStringLiteral("=eof_action=pass") + evenFix + QStringLiteral("[v]")
                         << "-map" << "[v]";
         } else if (Codecs::isTextSubtitle(codec)) {
@@ -1176,7 +1183,8 @@ CommandResult subtitles(const MediaInfo& input, const SubtitleOptions& options)
 }
 
 QStringList frameGrab(const QString& path, double time, int maxWidth, int videoIndex,
-                      const QString& preFilter, bool copyTimestamps, int pictureSubtitleTrack)
+                      const QString& preFilter, bool copyTimestamps, int pictureSubtitleTrack,
+                      bool scaleByReference)
 {
     QStringList args{"-hide_banner", "-loglevel", "error", "-nostdin"};
     const QString scale = QStringLiteral("scale=w='min(%1,iw)':h=-2").arg(maxWidth);
@@ -1199,7 +1207,7 @@ QStringList frameGrab(const QString& path, double time, int maxWidth, int videoI
         args << "-to" << TimeFmt::ffmpegSeconds(time + 1.0) << "-i" << path
              << "-filter_complex"
              << pictureSubtitleOverlay(QStringLiteral("0:v:%1").arg(videoIndex),
-                                       QStringLiteral("1:s:%1").arg(pictureSubtitleTrack))
+                                       QStringLiteral("1:s:%1").arg(pictureSubtitleTrack), scaleByReference)
                     + QLatin1Char(',') + scale + QStringLiteral("[v]")
              << "-map" << "[v]" << "-frames:v" << "1" << "-f" << "image2pipe" << "-c:v" << "png" << "pipe:1";
         return args;

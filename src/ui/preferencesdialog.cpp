@@ -122,9 +122,6 @@ PreferencesDialog::PreferencesDialog(const AppContext& context, QWidget* parent)
     m_lowPriorityCheck->setObjectName(QStringLiteral("lowPriorityCheck"));
     m_lowPriorityCheck->setChecked(settings->lowPriority());
     m_lowPriorityCheck->setToolTip(tr("Keeps the computer responsive during encoding"));
-#ifndef Q_OS_UNIX
-    m_lowPriorityCheck->setEnabled(false);
-#endif
 
     auto* queueLayout = new QVBoxLayout(queueGroup);
     queueLayout->addLayout(parallelRow);

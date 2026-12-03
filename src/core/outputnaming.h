@@ -27,8 +27,6 @@ QString temporaryPath(const QString& finalPath, const QSet<QString>& reserved = 
 
 // A key that is equal for two paths naming the same file: symbolic links and
 // "./" are resolved, also in the folders of a file that does not exist yet.
-// On Windows and macOS letter case is ignored, as their file systems do by
-// default. It is a key only: never use it as a path.
 QString fileIdentity(const QString& path);
 
 // True when both paths name the same file on disk.

@@ -8,6 +8,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 class QProcess;
 
 // Finds the ffmpeg and ffprobe executables and works out what they can do:
@@ -19,7 +21,7 @@ public:
     explicit Toolchain(QObject* parent = nullptr);
     ~Toolchain() override;
 
-    // Empty paths mean "look on PATH", then in toolSearchFolders().
+    // Empty paths mean "look on PATH".
     void setCustomPaths(const QString& ffmpeg, const QString& ffprobe);
 
     // Queries ffmpeg (a few quick blocking calls), then tests hardware
@@ -40,17 +42,24 @@ public:
     // its 10-bit test encode has failed.
     bool hasTenBit(const QString& id) const;
     bool hasFilter(const QString& name) const;
+    // True when the scale filter takes a reference input (scale=rw:rh), which
+    // FFmpeg 7.1 added; older versions need scale2ref instead.
+    bool scaleTakesReference() const { return m_scaleReference; }
+    // Why this ffmpeg can't run these arguments: an encoder or filter they use
+    // that it was built without (some builds leave out libass or libvorbis,
+    // for example). Empty when it can, and while nothing is known yet.
+    QString missingFor(const QStringList& args) const;
+    // The same, given what is available; used by missingFor() and by tests.
+    static QString missingFor(const QStringList& args, const std::function<bool(const QString&)>& hasEncoder,
+                              const std::function<bool(const QString&)>& hasFilter);
     bool hardwareProbeFinished() const { return m_hardwareDone; }
     bool tenBitProbeFinished() const { return m_tenBitDone; }
     HwDevices hwDevices() const { return m_devices; }
     // Human-readable list of working hardware encoders.
     QString hardwareSummary() const;
 
-    // Where ffmpeg may live when it is not on PATH: an app started from the
-    // macOS Finder or Dock does not get the shell's PATH. Empty elsewhere.
-    static QStringList toolSearchFolders();
-    // Looks on PATH first, then in `fallbackFolders`.
-    static QString findTool(const QString& name, const QStringList& fallbackFolders = toolSearchFolders());
+    // The program's full path if it is on PATH, else empty.
+    static QString findTool(const QString& name);
 
 signals:
     void changed();
@@ -78,6 +87,7 @@ private:
     bool m_available = false;
     bool m_hardwareDone = false;
     bool m_tenBitDone = false;
+    bool m_scaleReference = true;
     QSet<QString> m_compiledEncoders;
     QSet<QString> m_filters;
     QSet<QString> m_workingHardware;

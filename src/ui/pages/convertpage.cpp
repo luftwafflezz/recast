@@ -736,7 +736,7 @@ void ConvertPage::updateState()
 
     auto build = [&](const MediaInfo& info) {
         if (problem.isEmpty())
-            return Commands::convert(info, s, devices);
+            return checkedByFfmpeg(Commands::convert(info, s, devices));
         CommandResult blocked;
         blocked.error = problem;
         return blocked;

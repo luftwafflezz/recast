@@ -48,25 +48,15 @@ add_library(recastui STATIC
 target_link_libraries(recastui PUBLIC recastcore Qt6::Widgets)
 
 # The application itself.
-# WIN32: no console window beside the GUI. Both keywords are ignored on Linux.
-qt_add_executable(recast WIN32 MACOSX_BUNDLE main.cpp)
+qt_add_executable(recast main.cpp)
 qt_add_resources(recast "appicon"
     PREFIX "/"
     BASE "${PROJECT_SOURCE_DIR}/resources"
     FILES "${PROJECT_SOURCE_DIR}/resources/recast.svg")
 target_link_libraries(recast PRIVATE recastui)
 # Keep the program at the top of the build folder: build/recast
-set_target_properties(recast PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
-    MACOSX_BUNDLE_BUNDLE_NAME "Recast"
-    MACOSX_BUNDLE_GUI_IDENTIFIER "local.recast.Recast"
-    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
-    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
+set_target_properties(recast PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
-install(TARGETS recast
-    BUNDLE DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-if(UNIX AND NOT APPLE)
-    install(FILES "${PROJECT_SOURCE_DIR}/resources/recast.desktop" DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-    install(FILES "${PROJECT_SOURCE_DIR}/resources/recast.svg" DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-endif()
+install(TARGETS recast RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES "${PROJECT_SOURCE_DIR}/resources/recast.desktop" DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES "${PROJECT_SOURCE_DIR}/resources/recast.svg" DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)

@@ -2,6 +2,7 @@
 
 #include "core/appsettings.h"
 #include "core/codecs.h"
+#include "core/toolchain.h"
 #include "ui/toolicons.h"
 #include "ui/uiutil.h"
 #include "ui/widgets/commandpreview.h"
@@ -15,6 +16,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QVBoxLayout>
 
 namespace {
@@ -180,6 +182,18 @@ void ExtractAudioPage::setOutputFolder(const QString& folder)
 
 void ExtractAudioPage::updateState()
 {
+    // A format this ffmpeg can't make stays in the list, greyed out, with the reason.
+    if (auto* model = qobject_cast<QStandardItemModel*>(m_format->model())) {
+        for (int i = 0; i < m_format->count(); ++i) {
+            const AudioEncoderDef* def = encoderFor(m_format->itemData(i).toString());
+            const QString missing = def ? ctx().toolchain->missingFor({QStringLiteral("-c:a"), def->id}) : QString();
+            if (QStandardItem* item = model->item(i)) {
+                item->setEnabled(missing.isEmpty());
+                item->setToolTip(missing);
+            }
+        }
+    }
+
     const ExtractAudioOptions current = options();
     const QString folder = m_folder->folder();
     int ready = 0;
@@ -193,7 +207,7 @@ void ExtractAudioPage::updateState()
             m_files->setStatus(path, QString());   // still reading, or the list already shows why not
             continue;
         }
-        const CommandResult result = Commands::extractAudio(info, current);
+        const CommandResult result = checkedByFfmpeg(Commands::extractAudio(info, current));
         m_results.insert(path, result);
         if (result.ok()) {
             const QString output = planBatchOutput(path, folder, Commands::extractAudioExtension(info, current), taken);

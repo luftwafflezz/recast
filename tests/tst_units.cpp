@@ -3145,6 +3145,11 @@ private slots:
                                 "scale=w='min(640,iw)':h=-2[v]"));
         VERIFY_RUN(pictures, "-map [v] -frames:v 1 -f image2pipe -c:v png pipe:1");
         QVERIFY(!pictures.contains(QStringLiteral("-vf")));
+        // Before FFmpeg 7.1 scale has no reference input: scale2ref does the same.
+        const QStringList older = Commands::frameGrab(QStringLiteral("/v/a.mkv"), 25, 640, 1, QString(), false, 2, false);
+        QCOMPARE(valueOf(older, "-filter_complex"),
+                 QStringLiteral("[1:s:2][0:v:1]scale2ref=w=iw:h=ih[subs][main];[main][subs]overlay,"
+                                "scale=w='min(640,iw)':h=-2[v]"));
         const QStringList early = Commands::frameGrab(QStringLiteral("/v/a.mkv"), 4, 640, 0, QString(), false, 0);
         VERIFY_RUN(early, "-copyts -ss 4 -i /v/a.mkv -to 5 -i /v/a.mkv");
         const QStringList first = Commands::frameGrab(QStringLiteral("/v/a.mkv"), 0, 640, 0, QString(), false, 0);
@@ -3243,7 +3248,6 @@ private slots:
                                                      OutputNaming::fileIdentity(second)}),
                  dir.filePath(QStringLiteral("clip.part2.mp4")));
 
-#ifndef Q_OS_WIN   // QFile::link makes a .lnk shortcut on Windows, which paths do not go through.
         // Reached through a linked folder, the reserved name is still the same file.
         const QString linked = dir.filePath(QStringLiteral("linked"));
         QVERIFY(QFile::link(dir.path(), linked));
@@ -3254,14 +3258,10 @@ private slots:
         // A dangling link still occupies its name: ffmpeg would write through it.
         QVERIFY(QFile::link(dir.filePath(QStringLiteral("gone")), first));
         QCOMPARE(OutputNaming::temporaryPath(final), second);
-#endif
     }
 
     void fileIdentity()
     {
-#ifdef Q_OS_WIN
-        QSKIP("QFile::link makes a .lnk shortcut on Windows, not a link");
-#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(QStringLiteral("real.mkv"));
@@ -3337,11 +3337,9 @@ private slots:
         const QString link = dir.filePath(QStringLiteral("link.mkv"));
         QVERIFY(touch(file));
         QVERIFY(touch(other));
-#ifndef Q_OS_WIN   // QFile::link makes a .lnk shortcut on Windows, which paths do not go through.
         QVERIFY(QFile::link(file, link));
         QVERIFY(OutputNaming::sameFile(file, link));
         QVERIFY(!OutputNaming::sameFile(link, other));
-#endif
         QVERIFY(OutputNaming::sameFile(file, file));
         QVERIFY(OutputNaming::sameFile(file, dir.path() + QStringLiteral("/./real.mkv")));
         QVERIFY(!OutputNaming::sameFile(file, other));
@@ -3352,26 +3350,18 @@ private slots:
         QVERIFY(!OutputNaming::sameFile(file, dir.filePath(QStringLiteral("missing.mkv"))));
     }
 
-    void letterCaseFollowsTheSystem()
+    void letterCaseMatters()
     {
-        // Windows and macOS ignore letter case in file names by default, so two
-        // jobs aimed at Clip.mp4 and clip.mp4 would write the same file there.
+        // Linux file systems tell Clip.mkv and clip.MKV apart.
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString existing = dir.filePath(QStringLiteral("Clip.mkv"));
         QVERIFY(touch(existing));
         const QString upper = dir.filePath(QStringLiteral("NEW.mp4"));
         const QString lower = dir.filePath(QStringLiteral("new.mp4"));
-#if defined(Q_OS_WIN) || defined(Q_OS_DARWIN)
-        QVERIFY(OutputNaming::sameFile(upper, lower));
-        QVERIFY(OutputNaming::sameFile(existing, dir.filePath(QStringLiteral("clip.MKV"))));
-        // A batch reserving one spelling keeps the other off it.
-        QCOMPARE(OutputNaming::uniquePath(lower, {OutputNaming::fileIdentity(upper)}),
-                 dir.filePath(QStringLiteral("new (1).mp4")));
-#else
         QVERIFY(!OutputNaming::sameFile(upper, lower));
         QVERIFY(!OutputNaming::sameFile(existing, dir.filePath(QStringLiteral("clip.MKV"))));
-#endif
+        QCOMPARE(OutputNaming::uniquePath(lower, {OutputNaming::fileIdentity(upper)}), lower);
     }
 };
 
@@ -3817,52 +3807,75 @@ class ToolSearchTest : public QObject {
     Q_OBJECT
 
 private slots:
-    void fallbackFoldersComeAfterPath()
+    void toolsAreFoundOnPath()
     {
         QTemporaryDir onPath;
-        QTemporaryDir fallback;
-        QVERIFY(onPath.isValid() && fallback.isValid());
+        QVERIFY(onPath.isValid());
         const QString name = QStringLiteral("recast-test-tool");
-        const auto makeTool = [&name](const QTemporaryDir& dir) {
-#ifdef Q_OS_WIN
-            const QString path = dir.filePath(name + QStringLiteral(".exe"));   // found through PATHEXT
-#else
-            const QString path = dir.filePath(name);
-#endif
-            QFile file(path);
-            if (!file.open(QIODevice::WriteOnly))
-                return QString();
-            file.write("#!/bin/sh\n");
-            file.close();
-            file.setPermissions(file.permissions() | QFile::ExeOwner);
-            return path;
-        };
-        const QString inFallback = makeTool(fallback);
-        QVERIFY(!inFallback.isEmpty());
-
         const QByteArray savedPath = qgetenv("PATH");
         const auto restore = qScopeGuard([&savedPath] { qputenv("PATH", savedPath); });
         qputenv("PATH", onPath.path().toUtf8());
+        QVERIFY(Toolchain::findTool(name).isEmpty());
 
-        // Not on PATH: only a fallback folder finds it, and only if there is one.
-        QVERIFY(Toolchain::findTool(name, {}).isEmpty());
-        QCOMPARE(Toolchain::findTool(name, {fallback.path()}), inFallback);
-
-        // PATH always wins.
-        const QString first = makeTool(onPath);
-        QCOMPARE(Toolchain::findTool(name, {fallback.path()}), first);
+        const QString path = onPath.filePath(name);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("#!/bin/sh\n");
+        file.close();
+        QVERIFY(file.setPermissions(file.permissions() | QFile::ExeOwner));
+        QCOMPARE(Toolchain::findTool(name), path);
     }
 
-    void onlyMacOsHasFallbackFolders()
+    void missingPartsAreNamed()
     {
-#ifdef Q_OS_MACOS
-        const QStringList folders = Toolchain::toolSearchFolders();
-        QVERIFY(folders.contains(QStringLiteral("/opt/homebrew/bin")));
-        QVERIFY(folders.contains(QStringLiteral("/usr/local/bin")));
-        QVERIFY(folders.contains(QStringLiteral("/opt/local/bin")));
-#else
-        QVERIFY(Toolchain::toolSearchFolders().isEmpty());
-#endif
+        // As an ffmpeg built without libass (so no subtitles filter) and libvorbis.
+        const auto hasEncoder = [](const QString& id) { return id != QLatin1String("libvorbis"); };
+        const auto hasFilter = [](const QString& name) {
+            return name != QLatin1String("subtitles") && name != QLatin1String("ass");
+        };
+        const auto missing = [&](const QStringList& args) { return Toolchain::missingFor(args, hasEncoder, hasFilter); };
+
+        QVERIFY(missing({"-i", "in.mkv", "-c:v", "libx264", "-c:a", "copy"}).isEmpty());
+        QVERIFY(missing({"-c", "copy"}).isEmpty());
+        QVERIFY2(missing({"-i", "in.mkv", "-c:a", "libvorbis"}).contains(QStringLiteral("libvorbis")),
+                 qPrintable(missing({"-c:a", "libvorbis"})));
+        QVERIFY(!missing({"-c:a:1", "libvorbis"}).isEmpty());
+        QVERIFY(!missing({"-codec:a", "libvorbis"}).isEmpty());
+
+        // Text subtitles need libass; the message says what still works.
+        SubtitleOptions burn;
+        burn.subtitleFile = QStringLiteral("/v/it's, odd; [1].srt");
+        burn.charset = QStringLiteral("CP1252");
+        const MediaInfo video = placeholderAt(QStringLiteral("/v/a.mkv"));
+        const CommandResult burned = Commands::subtitles(video, burn);
+        QVERIFY2(burned.ok(), qPrintable(burned.error));
+        QVERIFY2(missing(burned.args).contains(QStringLiteral("libass")), qPrintable(missing(burned.args)));
+        // Adding the same file as a track needs no filter.
+        burn.action = SubtitleOptions::Action::AddTrack;
+        QVERIFY2(missing(Commands::subtitles(video, burn).args).isEmpty(),
+                 qPrintable(missing(Commands::subtitles(video, burn).args)));
+
+        // Commas inside quotes and escapes are option values, not filters: with
+        // exactly the filters a GIF of anamorphic video uses, nothing is missing.
+        const QSet<QString> gifFilters{"scale", "setsar", "fps", "split", "palettegen", "paletteuse"};
+        const auto onlyGif = [&](const QString& name) { return gifFilters.contains(name); };
+        const QString graph = QStringLiteral("[0:v:0]scale='if(gte(sar,1),round(iw*sar/2)*2,iw)':'if(gte(sar,1),ih,"
+                                             "round(ih/sar/2)*2)',setsar=1,fps=15,scale=480:-1:flags=lanczos,"
+                                             "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse");
+        QVERIFY2(Toolchain::missingFor({"-filter_complex", graph}, hasEncoder, onlyGif).isEmpty(),
+                 qPrintable(Toolchain::missingFor({"-filter_complex", graph}, hasEncoder, onlyGif)));
+        QVERIFY(Toolchain::missingFor({"-vf", QStringLiteral("drawtext=text='a\\,b'")}, hasEncoder, onlyGif)
+                    .contains(QStringLiteral("drawtext")));
+
+        // Every tool's own default command passes against a full ffmpeg.
+        const auto all = [](const QString&) { return true; };
+        GifOptions gif;
+        gif.end = 2;
+        QVERIFY(Toolchain::missingFor(Commands::gif(video, gif).args, all, all).isEmpty());
+
+        // A real toolchain that has not looked at ffmpeg yet knows nothing, so blocks nothing.
+        Toolchain undetected;
+        QVERIFY(undetected.missingFor({"-c:a", "libvorbis", "-vf", "subtitles=x.srt"}).isEmpty());
     }
 };
 

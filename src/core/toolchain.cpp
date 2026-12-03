@@ -91,22 +91,9 @@ Toolchain::~Toolchain()
     }
 }
 
-QStringList Toolchain::toolSearchFolders()
+QString Toolchain::findTool(const QString& name)
 {
-#ifdef Q_OS_MACOS
-    return {QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/local/bin"), QStringLiteral("/opt/local/bin")};
-#else
-    return {};
-#endif
-}
-
-QString Toolchain::findTool(const QString& name, const QStringList& fallbackFolders)
-{
-    const QString onPath = QStandardPaths::findExecutable(name);
-    // An empty folder list would make findExecutable search PATH again.
-    if (!onPath.isEmpty() || fallbackFolders.isEmpty())
-        return onPath;
-    return QStandardPaths::findExecutable(name, fallbackFolders);
+    return QStandardPaths::findExecutable(name);
 }
 
 void Toolchain::setCustomPaths(const QString& ffmpeg, const QString& ffprobe)
@@ -156,6 +143,8 @@ void Toolchain::detect()
             m_version = match.captured(1);
             m_compiledEncoders = parseEncoders(runQuick(m_ffmpeg, {"-hide_banner", "-encoders"}));
             m_filters = parseFilters(runQuick(m_ffmpeg, {"-hide_banner", "-filters"}));
+            // FFmpeg 7.1 and later list scale's inputs as "dynamic"; before, it had one.
+            m_scaleReference = runQuick(m_ffmpeg, {"-hide_banner", "-h", "filter=scale"}).contains("dynamic");
             m_available = true;
         }
     }
@@ -188,6 +177,90 @@ bool Toolchain::hasTenBit(const QString& id) const
 bool Toolchain::hasFilter(const QString& name) const
 {
     return m_filters.contains(name);
+}
+
+QString Toolchain::missingFor(const QStringList& args) const
+{
+    if (m_compiledEncoders.isEmpty() || m_filters.isEmpty())
+        return QString();   // not detected yet: nothing to go on
+    return missingFor(
+        args, [this](const QString& id) { return hasEncoder(id); },
+        [this](const QString& name) { return hasFilter(name); });
+}
+
+namespace {
+
+// The filter names in a filtergraph such as "[0:v]scale=w=640:h=-1,fps=15[v]".
+// Commas and semicolons inside quotes or after a backslash belong to an
+// option value (a file name, an expression), not to the graph.
+QStringList filterNames(const QString& graph)
+{
+    QStringList pieces;
+    QString piece;
+    bool quoted = false;
+    for (int i = 0; i < graph.size(); ++i) {
+        const QChar c = graph.at(i);
+        if (c == QLatin1Char('\\') && i + 1 < graph.size()) {
+            piece += c;
+            piece += graph.at(++i);
+        } else if (c == QLatin1Char('\'')) {
+            quoted = !quoted;
+            piece += c;
+        } else if (!quoted && (c == QLatin1Char(',') || c == QLatin1Char(';'))) {
+            pieces << piece;
+            piece.clear();
+        } else {
+            piece += c;
+        }
+    }
+    pieces << piece;
+
+    static const QRegularExpression labels(QStringLiteral("^\\s*(\\[[^\\]]*\\]\\s*)*"));
+    static const QRegularExpression name(QStringLiteral("^([A-Za-z0-9_]+)"));
+    QStringList names;
+    for (QString p : std::as_const(pieces)) {
+        p.remove(labels);
+        const QRegularExpressionMatch match = name.match(p);
+        if (match.hasMatch())
+            names << match.captured(1);
+    }
+    return names;
+}
+
+} // namespace
+
+QString Toolchain::missingFor(const QStringList& args, const std::function<bool(const QString&)>& hasEncoder,
+                              const std::function<bool(const QString&)>& hasFilter)
+{
+    static const QRegularExpression codecOption(QStringLiteral("^-(c|codec)(:[avs](:\\d+)?)?$"));
+    static const QRegularExpression filterOption(QStringLiteral("^-(vf|af|filter_complex|filter(:[av](:\\d+)?)?)$"));
+    for (int i = 0; i + 1 < args.size(); ++i) {
+        const QString& option = args.at(i);
+        const QString& value = args.at(i + 1);
+        if (codecOption.match(option).hasMatch()) {
+            if (value == QLatin1String("copy") || hasEncoder(value))
+                continue;
+            if (const AudioEncoderDef* audio = Codecs::audioEncoder(value))
+                return tr("This FFmpeg was built without the %1 encoder (%2), so it can't make this file. "
+                          "Choose another format, or install an FFmpeg that includes %2.")
+                    .arg(audio->label, value);
+            if (const VideoEncoderDef* video = Codecs::videoEncoder(value))
+                return tr("This FFmpeg can't use the %1 encoder (%2). Choose another codec.").arg(video->label, value);
+            return tr("This FFmpeg was built without the %1 encoder, which this needs.").arg(value);
+        }
+        if (filterOption.match(option).hasMatch()) {
+            for (const QString& filter : filterNames(value)) {
+                if (hasFilter(filter))
+                    continue;
+                if (filter == QLatin1String("subtitles") || filter == QLatin1String("ass"))
+                    return tr("This FFmpeg can't draw text subtitles: it was built without libass. Adding them as "
+                              "a track, extracting them and burning in picture subtitles still work. To burn in "
+                              "text, install an FFmpeg that includes libass.");
+                return tr("This FFmpeg was built without the %1 filter, which this needs.").arg(filter);
+            }
+        }
+    }
+    return QString();
 }
 
 QString Toolchain::hardwareSummary() const
@@ -229,11 +302,9 @@ void Toolchain::startHardwareProbe()
 {
     // VAAPI needs a render node, and on multi-GPU machines only some nodes can encode.
     QStringList renderNodes;
-#ifdef Q_OS_LINUX
     const QDir dri(QStringLiteral("/dev/dri"));
     for (const QString& name : dri.entryList({QStringLiteral("renderD*")}, QDir::System | QDir::Files, QDir::Name))
         renderNodes << dri.filePath(name);
-#endif
 
     for (const VideoEncoderDef& def : Codecs::videoEncoders()) {
         if (!def.isHardware() || !m_compiledEncoders.contains(def.id))

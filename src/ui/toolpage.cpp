@@ -151,6 +151,18 @@ void ToolPage::moveFooterToEndOfTabOrder()
     }
 }
 
+CommandResult ToolPage::checkedByFfmpeg(CommandResult result) const
+{
+    if (result.ok()) {
+        const QString missing = m_context.toolchain->missingFor(result.args);
+        if (!missing.isEmpty()) {
+            result.error = missing;
+            result.args.clear();
+        }
+    }
+    return result;
+}
+
 Job ToolPage::makeJob(const CommandResult& result, const QStringList& inputs, const QString& outputPath) const
 {
     Job job;

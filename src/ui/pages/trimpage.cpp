@@ -171,7 +171,7 @@ void TrimPage::updateState()
         primaryButton()->setEnabled(false);
         return;
     }
-    const CommandResult result = Commands::trim(m_source->media(), options());
+    const CommandResult result = checkedByFfmpeg(Commands::trim(m_source->media(), options()));
     commandPreview()->showResult(result, outputPath());
     primaryButton()->setEnabled(engineReady() && result.ok() && !outputPath().isEmpty());
 }
@@ -180,7 +180,7 @@ void TrimPage::queueJob()
 {
     if (!m_source->hasMedia())
         return;
-    const CommandResult result = Commands::trim(m_source->media(), options());
+    const CommandResult result = checkedByFfmpeg(Commands::trim(m_source->media(), options()));
     if (!result.ok())
         return;
     Job job = makeJob(result, {m_source->media().path}, outputPath());

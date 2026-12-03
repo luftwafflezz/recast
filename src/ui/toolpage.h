@@ -66,6 +66,10 @@ protected:
     // disabled until then.
     void scheduleUpdate();
 
+    // The command as built, or an error when this ffmpeg lacks an encoder or
+    // filter it uses (see Toolchain::missingFor).
+    CommandResult checkedByFfmpeg(CommandResult result) const;
+
     // Assembles a job from a successfully built command.
     Job makeJob(const CommandResult& result, const QStringList& inputs, const QString& outputPath) const;
 

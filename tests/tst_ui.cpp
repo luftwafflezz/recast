@@ -65,6 +65,14 @@
 
 #include <functional>
 
+// Drag events take the position as QPointF from Qt 6.12; older Qt has only
+// QPoint (deprecated from 6.16).
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+using DragPos = QPointF;
+#else
+using DragPos = QPoint;
+#endif
+
 namespace {
 
 constexpr int kProbeTimeoutMs = 30000;
@@ -181,6 +189,7 @@ private slots:
     void windowTitleFollowsTheQueue();
     void preferenceChangeRefreshesPlannedNames();
     void convertOffersTenBitOnlyIfItWorks();
+    void missingLibrariesAreExplained();
     void filesDroppedOnTheWindow();
     void subtitleDroppedOnTheSourceField();
     void largeFolderStaysResponsive();
@@ -771,6 +780,12 @@ void TestUi::burnInSubtitles()
     options.subtitleFile = m_srt;
     options.fontSize = 22;
     page->setOptions(options);
+    if (!m_services->context().toolchain->hasFilter(QStringLiteral("subtitles"))) {
+        // Without libass the page says so instead of offering a job that would fail.
+        QTRY_VERIFY_WITH_TIMEOUT(page->commandPreview()->problem().contains(QStringLiteral("libass")), kProbeTimeoutMs);
+        QVERIFY(!page->primaryButton()->isEnabled());
+        QSKIP("This FFmpeg was built without libass, so text subtitles can't be burned in");
+    }
     QTRY_VERIFY_WITH_TIMEOUT(page->primaryButton()->isEnabled(), kProbeTimeoutMs);
     QCOMPARE(page->options().subtitleFile, m_srt);
     page->setOutputPath(out(QStringLiteral("burned.mkv")));
@@ -818,6 +833,8 @@ void TestUi::addSubtitleTrack()
 
 void TestUi::subtitleTextEncoding()
 {
+    if (!m_services->context().toolchain->hasFilter(QStringLiteral("subtitles")))
+        QSKIP("This FFmpeg was built without libass; the encoding choice is checked through the burn-in preview");
     auto* page = showPage<SubtitlePage>();
     QVERIFY(page);
     auto* encoding = page->findChild<QComboBox*>(QStringLiteral("charsetCombo"));
@@ -1075,11 +1092,9 @@ void TestUi::batchNeverReplacesAnotherSource()
 
     // Next to the sources, and through a linked folder that hides the clash from a text compare.
     QStringList folders{QString()};
-#ifndef Q_OS_WIN   // QFile::link makes a .lnk shortcut on Windows, which paths do not go through.
     const QString linkedFolder = dir.filePath(QStringLiteral("linked"));
     QVERIFY(QFile::link(dir.path(), linkedFolder));
     folders << linkedFolder;
-#endif
 
     auto* page = showPage<ConvertPage>();
     QVERIFY(page);
@@ -1362,9 +1377,6 @@ void TestUi::preferenceChangeRefreshesPlannedNames()
 
 void TestUi::convertOffersTenBitOnlyIfItWorks()
 {
-#ifdef Q_OS_WIN
-    QSKIP("The stand-in ffmpeg is a shell script");
-#endif
     AppSettings* settings = m_services->context().settings;
     Toolchain* toolchain = m_services->context().toolchain;
     const QString realFfmpeg = toolchain->ffmpeg();
@@ -1449,7 +1461,7 @@ void TestUi::filesDroppedOnTheWindow()
     page->fileList()->clearFiles();
     QMimeData files;
     files.setUrls({QUrl::fromLocalFile(m_main), QUrl::fromLocalFile(m_second)});
-    QDragEnterEvent enter(QPointF(5, 5), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
+    QDragEnterEvent enter(DragPos(5, 5), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(m_window, &enter);
     QVERIFY(enter.isAccepted());
     QDropEvent drop(QPointF(5, 5), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
@@ -1483,7 +1495,7 @@ void TestUi::subtitleDroppedOnTheSourceField()
             urls << QUrl::fromLocalFile(path);
         data.setUrls(urls);
         const QPointF centre(picker->width() / 2.0, picker->height() / 2.0);
-        QDragEnterEvent enter(centre, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QDragEnterEvent enter(DragPos(centre.toPoint()), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(picker, &enter);
         QDropEvent drop(centre, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(picker, &drop);
@@ -1579,6 +1591,80 @@ void TestUi::settingsSurviveARestart()
     QCOMPARE(showPage<ExtractAudioPage>()->options().bitrateKbps, 96);
 }
 
+void TestUi::missingLibrariesAreExplained()
+{
+    // Stands in for an ffmpeg built without libass and libvorbis, as some are.
+    AppSettings* settings = m_services->context().settings;
+    Toolchain* toolchain = m_services->context().toolchain;
+    const QString realFfmpeg = toolchain->ffmpeg();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString fake = dir.filePath(QStringLiteral("ffmpeg"));
+    QFile script(fake);
+    QVERIFY(script.open(QIODevice::WriteOnly));
+    script.write("#!/bin/sh\nreal='" + realFfmpeg.toUtf8() + "'\n"
+                 "case \" $* \" in\n"
+                 "*' -filters '*) \"$real\" \"$@\" | grep -v -E ' (subtitles|ass) '; exit 0;;\n"
+                 "*' -encoders '*) \"$real\" \"$@\" | grep -v ' libvorbis '; exit 0;;\n"
+                 "esac\n"
+                 "exec \"$real\" \"$@\"\n");
+    script.close();
+    script.setPermissions(script.permissions() | QFile::ExeOwner);
+
+    auto* subtitles = showPage<SubtitlePage>();
+    QVERIFY(subtitles);
+    auto* extract = m_window->findChild<ExtractAudioPage*>();
+    QVERIFY(extract);
+    const auto restore = qScopeGuard([&] {
+        settings->setFfmpegPath(QString());
+        if (!QTest::qWaitFor([&] { return toolchain->ffmpeg() == realFfmpeg && toolchain->tenBitProbeFinished(); }, 30000))
+            qWarning("the real ffmpeg did not come back in time");
+        extract->setOptions(ExtractAudioOptions());
+        extract->fileList()->clearFiles();
+    });
+    settings->setFfmpegPath(fake);
+    QTRY_VERIFY_WITH_TIMEOUT(toolchain->ffmpeg() == fake && toolchain->tenBitProbeFinished(), 30000);
+    QVERIFY(!toolchain->hasFilter(QStringLiteral("subtitles")));
+    QVERIFY(!toolchain->hasEncoder(QStringLiteral("libvorbis")));
+    QVERIFY(toolchain->hasFilter(QStringLiteral("scale")));
+
+    // Burning in a text file: refused with the reason, not queued to fail.
+    subtitles->addFiles({m_main});
+    SubtitleOptions options;
+    options.action = SubtitleOptions::Action::BurnIn;
+    options.fromFile = true;
+    options.subtitleFile = m_srt;
+    subtitles->setOptions(options);
+    QTRY_VERIFY_WITH_TIMEOUT(subtitles->commandPreview()->problem().contains(QStringLiteral("libass")), kProbeTimeoutMs);
+    QVERIFY(!subtitles->primaryButton()->isEnabled());
+    // Adding the same file as a track needs no libass.
+    options.action = SubtitleOptions::Action::AddTrack;
+    subtitles->setOptions(options);
+    QTRY_VERIFY_WITH_TIMEOUT(subtitles->primaryButton()->isEnabled(), kProbeTimeoutMs);
+    QVERIFY(!subtitles->commandPreview()->hasProblem());
+
+    // Extract Audio greys out OGG Vorbis and says why; the other formats stay.
+    showPage<ExtractAudioPage>();
+    extract->addFiles({m_main});
+    auto* format = extract->findChild<QComboBox*>(QStringLiteral("formatCombo"));
+    QVERIFY(format);
+    QTRY_VERIFY_WITH_TIMEOUT(extract->primaryButton()->isEnabled(), kProbeTimeoutMs);
+    auto* model = qobject_cast<QStandardItemModel*>(format->model());
+    QVERIFY(model);
+    const int ogg = format->findData(QStringLiteral("ogg"));
+    const int mp3 = format->findData(QStringLiteral("mp3"));
+    QVERIFY(ogg >= 0 && mp3 >= 0);
+    QVERIFY(!model->item(ogg)->isEnabled());
+    QVERIFY(model->item(ogg)->toolTip().contains(QStringLiteral("libvorbis")));
+    QVERIFY(model->item(mp3)->isEnabled());
+    // Chosen anyway (a remembered setting): the reason shows and nothing can be queued.
+    ExtractAudioOptions vorbis;
+    vorbis.format = QStringLiteral("ogg");
+    extract->setOptions(vorbis);
+    QTRY_VERIFY(extract->commandPreview()->problem().contains(QStringLiteral("libvorbis")));
+    QVERIFY(!extract->primaryButton()->isEnabled());
+}
+
 void TestUi::largeFolderStaysResponsive()
 {
     // Many small files, as in a folder of phone clips. RECAST_MANY_FILES sets
@@ -1593,11 +1679,7 @@ void TestUi::largeFolderStaysResponsive()
                        "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip}));
     for (int i = 0; i < count; ++i) {
         const QString name = folder.filePath(QStringLiteral("clip %1.mkv").arg(i, 4, 10, QLatin1Char('0')));
-#ifdef Q_OS_WIN
-        QVERIFY(QFile::copy(clip, name));   // QFile::link makes a shortcut there
-#else
         QVERIFY(QFile::link(clip, name));
-#endif
     }
 
     auto measure = [&](ToolPage* page, FileListWidget* list, const QString& readyText) {
@@ -1964,7 +2046,10 @@ void TestUi::screenshots()
     subtitleOptions.fromFile = true;
     subtitleOptions.subtitleFile = m_srt;
     subtitle->setOptions(subtitleOptions);
-    QTRY_VERIFY_WITH_TIMEOUT(subtitle->primaryButton()->isEnabled(), kProbeTimeoutMs);
+    if (m_services->context().toolchain->hasFilter(QStringLiteral("subtitles")))
+        QTRY_VERIFY_WITH_TIMEOUT(subtitle->primaryButton()->isEnabled(), kProbeTimeoutMs);
+    else   // no libass: the page shows why instead
+        QTRY_VERIFY_WITH_TIMEOUT(subtitle->commandPreview()->hasProblem(), kProbeTimeoutMs);
     waitForPreviews(subtitle);
     saveShot(QStringLiteral("6-subtitles.png"));
 

@@ -24,23 +24,7 @@ bool isReserved(const QSet<QString>& reserved, const QString& candidate)
 
 std::filesystem::path nativePath(const QString& path)
 {
-#ifdef Q_OS_WIN
-    return std::filesystem::path(QDir::toNativeSeparators(path).toStdWString());
-#else
     return std::filesystem::path(QFile::encodeName(path).toStdString());
-#endif
-}
-
-// Windows and macOS file systems ignore letter case by default, so "Clip.mp4"
-// and "clip.mp4" are one file there. Folding case on a case-sensitive volume
-// only costs an unneeded "(1)", never a lost file.
-QString caseKey(const QString& path)
-{
-#if defined(Q_OS_WIN) || defined(Q_OS_DARWIN)
-    return path.toCaseFolded();
-#else
-    return path;
-#endif
 }
 
 } // namespace
@@ -117,7 +101,7 @@ QString fileIdentity(const QString& path)
     const QFileInfo info(path);
     const QString canonical = info.canonicalFilePath();
     if (!canonical.isEmpty())
-        return caseKey(canonical);
+        return canonical;
 
     // Not on disk yet: resolve the deepest folder that exists.
     const QString absolute = QDir::cleanPath(info.absoluteFilePath());
@@ -127,10 +111,10 @@ QString fileIdentity(const QString& path)
         const QFileInfo folderInfo(folder);
         const QString resolved = folderInfo.canonicalFilePath();
         if (!resolved.isEmpty())
-            return caseKey(QDir(resolved).filePath(tail));
+            return QDir(resolved).filePath(tail);
         const QString parent = folderInfo.path();
         if (parent == folder)
-            return caseKey(absolute);
+            return absolute;
         tail = folderInfo.fileName() + QLatin1Char('/') + tail;
         folder = parent;
     }
