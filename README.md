@@ -101,6 +101,19 @@ oldest supported, and Ubuntu's FFmpeg 6.1
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Each run keeps pictures of every page
 under the run's artifacts.
 
+To run the tests against that same FFmpeg 6.1 on any x86-64 Linux, without installing it:
+
+```bash
+tools/ubuntu-ffmpeg.sh
+PATH="$HOME/.cache/recast/ubuntu-24.04/bin:$PATH" ctest --test-dir build --output-on-failure
+```
+
+The script downloads Ubuntu 24.04's base system (about 30 MB, checked against a known checksum)
+into `~/.cache/recast/ubuntu-24.04`, installs Ubuntu's `ffmpeg` package there with apt and writes
+`ffmpeg` and `ffprobe` scripts that run it with bubblewrap: about 520 MB in all. It needs `bwrap`
+and `curl`, but no root access. Running it again updates the package; deleting the folder removes
+everything.
+
 ## How it treats your files
 
 - **Nothing is written in place.** A job writes to a temporary file next to its destination
@@ -169,5 +182,6 @@ src/ui/       The interface
   pages/      One file per tool page; all derive from ToolPage
   widgets/    Shared widgets: file list, range slider, frame preview, command preview...
 tests/        Unit, engine and interface tests
+tools/        ubuntu-ffmpeg.sh: Ubuntu 24.04's FFmpeg 6.1 for test runs
 resources/    Icon and desktop entry
 ```
