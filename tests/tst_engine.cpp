@@ -222,9 +222,9 @@ private:
     // showing kCueBox during kCues (see pgsFile()).
     QString m_sup;       // the Blu-ray subtitle stream on its own, 640x360 canvas
     QString m_pgs;       // ...in Matroska
-    // How much later than kCues the cues in m_pgs start: before FFmpeg 7, the
-    // Matroska muxer moves every track later by the AAC encoder's delay (1024
-    // samples, 0.023 s at 44.1 kHz). Zero with FFmpeg 7 and later.
+    // How much later every track starts in a Matroska file remuxed from one
+    // with AAC audio: FFmpeg 6 adds the encoder's delay (1024 samples, 0.023 s
+    // at 44.1 kHz) each time. Zero with FFmpeg 7 and later.
     double m_muxShift = 0;
     QString m_pgsBig;    // the same video with a 1920x1080 Blu-ray canvas
     QString m_dvd;       // the same video with a DVD (VobSub) track
@@ -362,11 +362,11 @@ void TestEngine::initTestCase()
     m_dvdMp4 = m_dir.filePath(QStringLiteral("dvd.mp4"));
     m_pictures = m_dir.filePath(QStringLiteral("pictures.mkv"));
     m_dvdBig = m_dir.filePath(QStringLiteral("dvd-576.mkv"));
-    const QStringList pgsEvents = subtitleEvents(m_pgs);
-    QVERIFY(!pgsEvents.isEmpty());
-    m_muxShift = pgsEvents.first().section(QLatin1Char(','), 0, 0).toDouble() - kCues.first().first;
-    QVERIFY2(m_muxShift > -0.001 && m_muxShift < 0.05, qPrintable(pgsEvents.first()));
     QVERIFY(ffmpeg({"-fix_sub_duration", "-i", m_pgs, "-map", "0", "-c:v", "copy", "-c:a", "copy", "-c:s", "dvdsub", m_dvd}));
+    const QStringList dvdEvents = subtitleEvents(m_dvd);
+    QVERIFY(!dvdEvents.isEmpty());
+    m_muxShift = dvdEvents.first().section(QLatin1Char(','), 0, 0).toDouble() - kCues.first().first;
+    QVERIFY2(m_muxShift > -0.001 && m_muxShift < 0.05, qPrintable(dvdEvents.first()));
     QVERIFY(ffmpeg({"-fix_sub_duration", "-i", palPgs, "-map", "0", "-c:v", "copy", "-c:a", "copy", "-c:s", "dvdsub", m_dvdBig}));
     QVERIFY(ffmpeg({"-i", m_dvd, "-map", "0", "-c", "copy", m_dvdMp4}));
     QVERIFY(ffmpeg({"-i", m_pgs, "-i", m_dvd, "-map", "0:v", "-map", "0:a", "-map", "0:s", "-map", "1:s", "-c", "copy",
@@ -2037,7 +2037,7 @@ void TestEngine::subtitleTracks()
     QVERIFY2(job.state == Job::State::Done, qPrintable(job.error));
     const QByteArray text = fileBytes(job.outputPath);
     QVERIFY(text.contains("First line"));
-    // To the millisecond with FFmpeg 7 and later; FFmpeg 6 starts the cue 23 ms late (see m_muxShift).
+    // To the millisecond with FFmpeg 7 and later; with FFmpeg 6 the cue may start 23 ms late (see m_muxShift).
     static const QRegularExpression cue(QStringLiteral("00:00:01,6\\d\\d --> 00:00:02,8\\d\\d"));
     QVERIFY2(QString::fromUtf8(text).contains(cue), text.constData());
 }
@@ -2090,7 +2090,7 @@ namespace {
 
 // The decoded events of the Blu-ray fixtures: each cue, then the empty one that clears it.
 // The decoded Blu-ray cues of kCues: each shown, then cleared. `shift` is m_muxShift
-// for a file made from m_pgs.
+// for a file remuxed from m_pgs.
 QStringList blurayEvents(double shift = 0)
 {
     QStringList events;
@@ -2118,8 +2118,8 @@ void TestEngine::pictureSubtitleFixtures()
     QCOMPARE(probeValue(m_sup, {"-show_entries", "stream=codec_name,width,height"}),
              QStringLiteral("hdmv_pgs_subtitle,640,360"));
     QCOMPARE(subtitleEvents(m_sup), blurayEvents());
-    QCOMPARE(subtitleEvents(m_pgs), blurayEvents(m_muxShift));
-    QCOMPARE(subtitleEvents(m_pgsBig), blurayEvents(m_muxShift));
+    QCOMPARE(subtitleEvents(m_pgs), blurayEvents());
+    QCOMPARE(subtitleEvents(m_pgsBig), blurayEvents());
     QCOMPARE(probeValue(m_pgsBig, {"-select_streams", "s:0", "-show_entries", "stream=codec_name,width,height"}),
              QStringLiteral("hdmv_pgs_subtitle,1920,1080"));
 
@@ -2219,7 +2219,8 @@ void TestEngine::burnedInPictureSubtitles()
     const QRect box(113, 138, 94, 24);
     const QRect top(0, 0, 320, 120);
     for (const double time : {0.25, 1.0, 1.75, 2.25, 2.75}) {
-        const QImage burned = grabFrame(job.outputPath, time);
+        // The same moment of the video: FFmpeg 6 starts the burned file later (see m_muxShift).
+        const QImage burned = grabFrame(job.outputPath, time + m_muxShift);
         const QImage plain = grabFrame(source, time);
         QVERIFY(!burned.isNull() && !plain.isNull());
         QCOMPARE(burned.size(), QSize(320, 180));
