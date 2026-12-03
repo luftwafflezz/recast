@@ -396,8 +396,16 @@ QStringList encodeArgs(const VideoEncoderDef& def, const VideoEncodeParams& para
 
     // Apple players only recognise HEVC in MP4/MOV with the hvc1 tag.
     if (def.codec == QLatin1String("hevc")
-        && (containerId == QLatin1String("mp4") || containerId == QLatin1String("mov")))
+        && (containerId == QLatin1String("mp4") || containerId == QLatin1String("mov"))) {
         args << "-tag:v" << "hvc1";
+        // With hvc1, players decode with the parameter sets in the file header
+        // only. hevc_vaapi fills that header with values its frames don't use
+        // (verified with Mesa 26 on AMD: other QP and transform settings), so
+        // every frame decodes as green blocks. extract_extradata rebuilds the
+        // header from the parameter sets in the stream itself.
+        if (def.kind == EncoderKind::Vaapi)
+            args << "-bsf:v" << "extract_extradata";
+    }
     return args;
 }
 

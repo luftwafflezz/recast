@@ -1244,6 +1244,14 @@ private slots:
         CommandResult result = Commands::convert(MediaInfo::placeholder(), s);
         QVERIFY2(result.ok(), qPrintable(result.error));
         VERIFY_RUN(result.args, "-tag:v hvc1");
+        QVERIFY(!result.args.contains(QStringLiteral("extract_extradata")));
+
+        // hevc_vaapi's own header doesn't match its frames: it is rebuilt from the stream.
+        s.videoEncoder = QStringLiteral("hevc_vaapi");
+        result = Commands::convert(MediaInfo::placeholder(), s);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        VERIFY_RUN(result.args, "-tag:v hvc1 -bsf:v extract_extradata");
+        s.videoEncoder = QStringLiteral("libx265");
 
         s.container = QStringLiteral("mkv");
         result = Commands::convert(MediaInfo::placeholder(), s);

@@ -196,6 +196,9 @@ private:
     QString out(const QString& name) const { return QDir(m_outDir).filePath(name); }
     QStringList leftovers(const QString& folder) const;   // temporary ".part" files
     QString probeValue(const QString& path, const QStringList& args) const;
+    // How closely the video of `path` matches `reference`, frame by frame (PSNR,
+    // in dB): about 40 or more for a good encode, under 15 for a broken one.
+    double psnr(const QString& path, const QString& reference) const;
     QImage grabFrame(const QString& path, double time);
     void pictureSubtitleSources();   // columns and rows shared by the picture subtitle tests
     QStringList subtitleEvents(const QString& path) const;   // decoded "pts,end,rects" lines of s:0
@@ -381,6 +384,21 @@ QString TestEngine::probeValue(const QString& path, const QStringList& args) con
     return QString::fromUtf8(process.readAllStandardOutput()).trimmed();
 }
 
+double TestEngine::psnr(const QString& path, const QString& reference) const
+{
+    // Frames are paired by number: containers start their clocks differently.
+    QProcess process;
+    process.start(m_toolchain.ffmpeg(),
+                  {"-hide_banner", "-nostdin", "-i", path, "-i", reference, "-lavfi",
+                   "[0:v]settb=1/30,setpts=N[a];[1:v]settb=1/30,setpts=N[b];[a][b]psnr", "-f", "null", "-"});
+    process.waitForFinished(120000);
+    static const QRegularExpression average(QStringLiteral("PSNR .* average:([0-9.]+|inf)"));
+    const QRegularExpressionMatch match = average.match(QString::fromUtf8(process.readAllStandardError()));
+    if (!match.hasMatch())
+        return 0;
+    return match.captured(1) == QLatin1String("inf") ? 100 : match.captured(1).toDouble();
+}
+
 QImage TestEngine::grabFrame(const QString& path, double time)
 {
     FrameGrabber grabber(&m_toolchain);
@@ -433,14 +451,15 @@ void TestEngine::hardwareEncodersReallyWork()
     for (const VideoEncoderDef& def : Codecs::videoEncoders()) {
         if (!def.isHardware() || !m_toolchain.hasEncoder(def.id))
             continue;
-        // What the hardware test promised must hold for real jobs, in both rate modes and with filters.
-        for (int variant = 0; variant < 3; ++variant) {
+        // What the hardware test promised must hold for real jobs, in both rate modes and with
+        // filters, in Matroska and in MP4 (where HEVC is tagged hvc1: see Codecs::encodeArgs).
+        for (int variant = 0; variant < 5; ++variant) {
             ConvertSettings settings;
-            settings.container = QStringLiteral("mkv");
+            settings.container = variant < 3 ? QStringLiteral("mkv") : QStringLiteral("mp4");
             settings.videoEncoder = def.id;
             settings.videoQuality = def.qDefault;
             settings.videoOption = def.optionDefault;
-            settings.constantQuality = variant != 1;
+            settings.constantQuality = variant != 1 && variant != 4;
             settings.videoBitrateKbps = 1500;
             if (variant == 2) {
                 settings.maxHeight = 360;      // source is smaller, so no scaling: exercises the plain upload path
@@ -449,9 +468,16 @@ void TestEngine::hardwareEncodersReallyWork()
             settings.normalize();
             const CommandResult result = Commands::convert(info, settings, m_toolchain.hwDevices());
             QVERIFY2(result.ok(), qPrintable(result.error));
-            const Job job = run(makeJob(result, m_main, out(QStringLiteral("hw-%1-%2.mkv").arg(def.id).arg(variant))));
+            const QString name = QStringLiteral("hw-%1-%2.%3").arg(def.id).arg(variant).arg(settings.container);
+            const Job job = run(makeJob(result, m_main, out(name)));
             QVERIFY2(job.state == Job::State::Done, qPrintable(def.id + QStringLiteral(": ") + job.error));
             QCOMPARE(probe(job.outputPath).primaryVideo()->codec, def.codec);
+            // The picture itself, not just the codec: a stream that decodes to
+            // garbage still has the right codec name.
+            if (variant != 2) {   // variant 2 halves the frame rate, so its frames don't pair up
+                const double quality = psnr(job.outputPath, m_main);
+                QVERIFY2(quality > 30, qPrintable(QStringLiteral("%1: PSNR %2 dB").arg(name).arg(quality)));
+            }
             ++tested;
         }
     }
