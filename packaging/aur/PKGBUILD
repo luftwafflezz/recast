@@ -12,8 +12,7 @@ license=('MIT')
 depends=('ffmpeg' 'glibc' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'qt6-base' 'qt6-svg')
 makedepends=('cmake' 'ninja')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-# Fill in with `updpkgsums` once the v$pkgver tag exists on GitHub.
-sha256sums=('TODO')
+sha256sums=('60dfd0bf4beced6c96b63b4b84f60804349df6b0cf09e52d3c4748aa6d43b0e5')
 
 build() {
   cmake -B build -S "$pkgname-$pkgver" -G Ninja \

@@ -16,6 +16,6 @@ pkgbase = recast
 	depends = qt6-base
 	depends = qt6-svg
 	source = recast-0.1.0.tar.gz::https://github.com/luftwafflezz/recast/archive/refs/tags/v0.1.0.tar.gz
-	sha256sums = TODO
+	sha256sums = 60dfd0bf4beced6c96b63b4b84f60804349df6b0cf09e52d3c4748aa6d43b0e5
 
 pkgname = recast
