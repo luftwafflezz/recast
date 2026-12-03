@@ -51,9 +51,10 @@ A few details that are easy to miss:
 
 - Qt 6.5 or newer (Core, Gui, Widgets; Test for the test suite)
 - CMake 3.21 or newer and a C++20 compiler
-- `ffmpeg` and `ffprobe` on the `PATH`, or their locations set in Preferences. Developed against
-  FFmpeg 9, and tested with FFmpeg 6.1 (Ubuntu 24.04's) on every push; anything from FFmpeg 5 on
-  should work.
+- FFmpeg 6.1 or newer, with `ffmpeg` and `ffprobe` on the `PATH` or their locations set in
+  Preferences. Developed against FFmpeg 9 (what Arch ships); 6.1 is the version in Ubuntu 24.04 LTS
+  and is tested on every push. Support for 6.1 is planned to be dropped in favour of a newer
+  minimum later.
 
 On Arch-based systems: `sudo pacman -S --needed qt6-base qt6-svg cmake ninja ffmpeg`
 
