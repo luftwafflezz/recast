@@ -21,7 +21,7 @@ public:
     explicit Toolchain(QObject* parent = nullptr);
     ~Toolchain() override;
 
-    // Empty paths mean "look on PATH", then in toolSearchFolders().
+    // Empty paths mean "look on PATH".
     void setCustomPaths(const QString& ffmpeg, const QString& ffprobe);
 
     // Queries ffmpeg (a few quick blocking calls), then tests hardware
@@ -46,7 +46,7 @@ public:
     // FFmpeg 7.1 added; older versions need scale2ref instead.
     bool scaleTakesReference() const { return m_scaleReference; }
     // Why this ffmpeg can't run these arguments: an encoder or filter they use
-    // that it was built without (Homebrew's ffmpeg has no libass or libvorbis,
+    // that it was built without (some builds leave out libass or libvorbis,
     // for example). Empty when it can, and while nothing is known yet.
     QString missingFor(const QStringList& args) const;
     // The same, given what is available; used by missingFor() and by tests.
@@ -58,11 +58,8 @@ public:
     // Human-readable list of working hardware encoders.
     QString hardwareSummary() const;
 
-    // Where ffmpeg may live when it is not on PATH: an app started from the
-    // macOS Finder or Dock does not get the shell's PATH. Empty elsewhere.
-    static QStringList toolSearchFolders();
-    // Looks on PATH first, then in `fallbackFolders`.
-    static QString findTool(const QString& name, const QStringList& fallbackFolders = toolSearchFolders());
+    // The program's full path if it is on PATH, else empty.
+    static QString findTool(const QString& name);
 
 signals:
     void changed();

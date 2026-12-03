@@ -18,13 +18,7 @@ qt_standard_project_setup()
 
 option(RECAST_BUILD_TESTS "Build the test suite" ON)
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    add_compile_options(-Wall -Wextra)
-elseif(MSVC)
-    # The sources are UTF-8 ("…", "×"); without /utf-8 MSVC reads them in the
-    # system code page.
-    add_compile_options(/W3 /utf-8)
-endif()
+add_compile_options(-Wall -Wextra)
 
 include(GNUInstallDirs)
 add_subdirectory(src)

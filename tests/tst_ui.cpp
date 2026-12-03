@@ -1092,11 +1092,9 @@ void TestUi::batchNeverReplacesAnotherSource()
 
     // Next to the sources, and through a linked folder that hides the clash from a text compare.
     QStringList folders{QString()};
-#ifndef Q_OS_WIN   // QFile::link makes a .lnk shortcut on Windows, which paths do not go through.
     const QString linkedFolder = dir.filePath(QStringLiteral("linked"));
     QVERIFY(QFile::link(dir.path(), linkedFolder));
     folders << linkedFolder;
-#endif
 
     auto* page = showPage<ConvertPage>();
     QVERIFY(page);
@@ -1379,9 +1377,6 @@ void TestUi::preferenceChangeRefreshesPlannedNames()
 
 void TestUi::convertOffersTenBitOnlyIfItWorks()
 {
-#ifdef Q_OS_WIN
-    QSKIP("The stand-in ffmpeg is a shell script");
-#endif
     AppSettings* settings = m_services->context().settings;
     Toolchain* toolchain = m_services->context().toolchain;
     const QString realFfmpeg = toolchain->ffmpeg();
@@ -1598,10 +1593,7 @@ void TestUi::settingsSurviveARestart()
 
 void TestUi::missingLibrariesAreExplained()
 {
-#ifdef Q_OS_WIN
-    QSKIP("The stand-in ffmpeg is a shell script");
-#endif
-    // Stands in for an ffmpeg built without libass and libvorbis, as Homebrew's is.
+    // Stands in for an ffmpeg built without libass and libvorbis, as some are.
     AppSettings* settings = m_services->context().settings;
     Toolchain* toolchain = m_services->context().toolchain;
     const QString realFfmpeg = toolchain->ffmpeg();
@@ -1687,11 +1679,7 @@ void TestUi::largeFolderStaysResponsive()
                        "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip}));
     for (int i = 0; i < count; ++i) {
         const QString name = folder.filePath(QStringLiteral("clip %1.mkv").arg(i, 4, 10, QLatin1Char('0')));
-#ifdef Q_OS_WIN
-        QVERIFY(QFile::copy(clip, name));   // QFile::link makes a shortcut there
-#else
         QVERIFY(QFile::link(clip, name));
-#endif
     }
 
     auto measure = [&](ToolPage* page, FileListWidget* list, const QString& readyText) {

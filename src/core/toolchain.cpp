@@ -91,22 +91,9 @@ Toolchain::~Toolchain()
     }
 }
 
-QStringList Toolchain::toolSearchFolders()
+QString Toolchain::findTool(const QString& name)
 {
-#ifdef Q_OS_MACOS
-    return {QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/local/bin"), QStringLiteral("/opt/local/bin")};
-#else
-    return {};
-#endif
-}
-
-QString Toolchain::findTool(const QString& name, const QStringList& fallbackFolders)
-{
-    const QString onPath = QStandardPaths::findExecutable(name);
-    // An empty folder list would make findExecutable search PATH again.
-    if (!onPath.isEmpty() || fallbackFolders.isEmpty())
-        return onPath;
-    return QStandardPaths::findExecutable(name, fallbackFolders);
+    return QStandardPaths::findExecutable(name);
 }
 
 void Toolchain::setCustomPaths(const QString& ffmpeg, const QString& ffprobe)
@@ -315,11 +302,9 @@ void Toolchain::startHardwareProbe()
 {
     // VAAPI needs a render node, and on multi-GPU machines only some nodes can encode.
     QStringList renderNodes;
-#ifdef Q_OS_LINUX
     const QDir dri(QStringLiteral("/dev/dri"));
     for (const QString& name : dri.entryList({QStringLiteral("renderD*")}, QDir::System | QDir::Files, QDir::Name))
         renderNodes << dri.filePath(name);
-#endif
 
     for (const VideoEncoderDef& def : Codecs::videoEncoders()) {
         if (!def.isHardware() || !m_compiledEncoders.contains(def.id))

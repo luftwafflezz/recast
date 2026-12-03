@@ -4,9 +4,7 @@
 #include <QRegularExpression>
 #include <QTimer>
 
-#ifdef Q_OS_UNIX
 #include <unistd.h>
-#endif
 
 namespace {
 constexpr int kTailLines = 40;
@@ -40,7 +38,6 @@ void FfmpegRunner::start(const QString& program, const QStringList& args)
     m_partialLine.clear();
 
     m_process = new QProcess(this);
-#ifdef Q_OS_UNIX
     if (m_lowPriority) {
         // Keeps the desktop responsive while every core is encoding.
         m_process->setChildProcessModifier([] {
@@ -49,7 +46,6 @@ void FfmpegRunner::start(const QString& program, const QStringList& args)
             }
         });
     }
-#endif
     connect(m_process, &QProcess::readyReadStandardOutput, this, &FfmpegRunner::readProgress);
     connect(m_process, &QProcess::readyReadStandardError, this, &FfmpegRunner::readLog);
     connect(m_process, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {

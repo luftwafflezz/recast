@@ -3,7 +3,7 @@
 #include <QIcon>
 
 // Icons for the six tools, drawn in the palette's text colour. Used where the
-// desktop has no icon theme (Windows, macOS, bare Linux desktops), so a tool
+// desktop has no icon theme (a bare window manager, say), so a tool
 // never borrows a misleading standard picture such as a trash can.
 namespace ToolIcons {
 

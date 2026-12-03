@@ -79,7 +79,7 @@ To install system-wide (program, menu entry and icon): `sudo cmake --install bui
 ctest --test-dir build --output-on-failure
 ```
 
-- `units` (245 tests): the command builders, parsers and naming rules. Needs no FFmpeg.
+- `units` (244 tests): the command builders, parsers and naming rules. Needs no FFmpeg.
 - `engine` (120 tests): runs the real FFmpeg. Covers every preset, every hardware encoder that works
   on the machine, each tool's options, Blu-ray and DVD picture subtitles (written by the test
   itself), awkward file names, and the safety and failure paths described below.
@@ -151,9 +151,7 @@ test encode succeeds. Hardware AV1 and VP9 encoders use their own quality scale 
   slow for lists of many hundreds of files.
 - The time fields cannot show positions of 24 hours or more.
 - No two-pass encoding, and a running job cannot be paused (the queue can).
-- Linux only for now. The code has some groundwork for Windows and macOS (file names compared
-  without regard to letter case there, the build options for an app bundle), but neither system
-  is built or tested.
+- Linux only for now: it has never been built on Windows or macOS.
 - Of the hardware encoders, only VAAPI and Vulkan have been run (on AMD). NVENC, Quick Sync and AMF
   are untested.
 

@@ -3248,7 +3248,6 @@ private slots:
                                                      OutputNaming::fileIdentity(second)}),
                  dir.filePath(QStringLiteral("clip.part2.mp4")));
 
-#ifndef Q_OS_WIN   // QFile::link makes a .lnk shortcut on Windows, which paths do not go through.
         // Reached through a linked folder, the reserved name is still the same file.
         const QString linked = dir.filePath(QStringLiteral("linked"));
         QVERIFY(QFile::link(dir.path(), linked));
@@ -3259,14 +3258,10 @@ private slots:
         // A dangling link still occupies its name: ffmpeg would write through it.
         QVERIFY(QFile::link(dir.filePath(QStringLiteral("gone")), first));
         QCOMPARE(OutputNaming::temporaryPath(final), second);
-#endif
     }
 
     void fileIdentity()
     {
-#ifdef Q_OS_WIN
-        QSKIP("QFile::link makes a .lnk shortcut on Windows, not a link");
-#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(QStringLiteral("real.mkv"));
@@ -3342,11 +3337,9 @@ private slots:
         const QString link = dir.filePath(QStringLiteral("link.mkv"));
         QVERIFY(touch(file));
         QVERIFY(touch(other));
-#ifndef Q_OS_WIN   // QFile::link makes a .lnk shortcut on Windows, which paths do not go through.
         QVERIFY(QFile::link(file, link));
         QVERIFY(OutputNaming::sameFile(file, link));
         QVERIFY(!OutputNaming::sameFile(link, other));
-#endif
         QVERIFY(OutputNaming::sameFile(file, file));
         QVERIFY(OutputNaming::sameFile(file, dir.path() + QStringLiteral("/./real.mkv")));
         QVERIFY(!OutputNaming::sameFile(file, other));
@@ -3357,26 +3350,18 @@ private slots:
         QVERIFY(!OutputNaming::sameFile(file, dir.filePath(QStringLiteral("missing.mkv"))));
     }
 
-    void letterCaseFollowsTheSystem()
+    void letterCaseMatters()
     {
-        // Windows and macOS ignore letter case in file names by default, so two
-        // jobs aimed at Clip.mp4 and clip.mp4 would write the same file there.
+        // Linux file systems tell Clip.mkv and clip.MKV apart.
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString existing = dir.filePath(QStringLiteral("Clip.mkv"));
         QVERIFY(touch(existing));
         const QString upper = dir.filePath(QStringLiteral("NEW.mp4"));
         const QString lower = dir.filePath(QStringLiteral("new.mp4"));
-#if defined(Q_OS_WIN) || defined(Q_OS_DARWIN)
-        QVERIFY(OutputNaming::sameFile(upper, lower));
-        QVERIFY(OutputNaming::sameFile(existing, dir.filePath(QStringLiteral("clip.MKV"))));
-        // A batch reserving one spelling keeps the other off it.
-        QCOMPARE(OutputNaming::uniquePath(lower, {OutputNaming::fileIdentity(upper)}),
-                 dir.filePath(QStringLiteral("new (1).mp4")));
-#else
         QVERIFY(!OutputNaming::sameFile(upper, lower));
         QVERIFY(!OutputNaming::sameFile(existing, dir.filePath(QStringLiteral("clip.MKV"))));
-#endif
+        QCOMPARE(OutputNaming::uniquePath(lower, {OutputNaming::fileIdentity(upper)}), lower);
     }
 };
 
@@ -3822,57 +3807,28 @@ class ToolSearchTest : public QObject {
     Q_OBJECT
 
 private slots:
-    void fallbackFoldersComeAfterPath()
+    void toolsAreFoundOnPath()
     {
         QTemporaryDir onPath;
-        QTemporaryDir fallback;
-        QVERIFY(onPath.isValid() && fallback.isValid());
+        QVERIFY(onPath.isValid());
         const QString name = QStringLiteral("recast-test-tool");
-        const auto makeTool = [&name](const QTemporaryDir& dir) {
-#ifdef Q_OS_WIN
-            const QString path = dir.filePath(name + QStringLiteral(".exe"));   // found through PATHEXT
-#else
-            const QString path = dir.filePath(name);
-#endif
-            QFile file(path);
-            if (!file.open(QIODevice::WriteOnly))
-                return QString();
-            file.write("#!/bin/sh\n");
-            file.close();
-            file.setPermissions(file.permissions() | QFile::ExeOwner);
-            return path;
-        };
-        const QString inFallback = makeTool(fallback);
-        QVERIFY(!inFallback.isEmpty());
-
         const QByteArray savedPath = qgetenv("PATH");
         const auto restore = qScopeGuard([&savedPath] { qputenv("PATH", savedPath); });
         qputenv("PATH", onPath.path().toUtf8());
+        QVERIFY(Toolchain::findTool(name).isEmpty());
 
-        // Not on PATH: only a fallback folder finds it, and only if there is one.
-        QVERIFY(Toolchain::findTool(name, {}).isEmpty());
-        QCOMPARE(Toolchain::findTool(name, {fallback.path()}), inFallback);
-
-        // PATH always wins.
-        const QString first = makeTool(onPath);
-        QCOMPARE(Toolchain::findTool(name, {fallback.path()}), first);
-    }
-
-    void onlyMacOsHasFallbackFolders()
-    {
-#ifdef Q_OS_MACOS
-        const QStringList folders = Toolchain::toolSearchFolders();
-        QVERIFY(folders.contains(QStringLiteral("/opt/homebrew/bin")));
-        QVERIFY(folders.contains(QStringLiteral("/usr/local/bin")));
-        QVERIFY(folders.contains(QStringLiteral("/opt/local/bin")));
-#else
-        QVERIFY(Toolchain::toolSearchFolders().isEmpty());
-#endif
+        const QString path = onPath.filePath(name);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("#!/bin/sh\n");
+        file.close();
+        QVERIFY(file.setPermissions(file.permissions() | QFile::ExeOwner));
+        QCOMPARE(Toolchain::findTool(name), path);
     }
 
     void missingPartsAreNamed()
     {
-        // As Homebrew's ffmpeg: no libass (so no subtitles filter) and no libvorbis.
+        // As an ffmpeg built without libass (so no subtitles filter) and libvorbis.
         const auto hasEncoder = [](const QString& id) { return id != QLatin1String("libvorbis"); };
         const auto hasFilter = [](const QString& name) {
             return name != QLatin1String("subtitles") && name != QLatin1String("ass");

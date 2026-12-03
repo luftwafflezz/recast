@@ -1382,7 +1382,7 @@ void TestWidgets::hintTextIsReadable()
 
 void TestWidgets::toolIconsWithoutAThemeAreTheirOwn()
 {
-    // As on Windows, macOS or a bare Linux desktop: no icon theme at all.
+    // As on a bare window manager: no icon theme at all.
     const QString theme = QIcon::themeName();
     const QString fallback = QIcon::fallbackThemeName();
     const auto restore = qScopeGuard([&theme, &fallback] {

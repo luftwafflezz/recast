@@ -461,9 +461,6 @@ void TestEngine::hardwareEncodersReallyWork()
 
 void TestEngine::tenBitIsTestedSeparately()
 {
-#ifdef Q_OS_WIN
-    QSKIP("The stand-in ffmpeg is a shell script");
-#endif
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
@@ -588,7 +585,7 @@ void TestEngine::hostileFileNames()
     QVERIFY2(job.state == Job::State::Done, qPrintable(job.error));
 
     // Subtitle burn-in: both paths travel inside an ffmpeg filter description.
-    // Needs libass, which some builds (Homebrew's) leave out.
+    // Needs libass, which some builds leave out.
     CommandResult result;
     if (m_toolchain.hasFilter(QStringLiteral("subtitles"))) {
         SubtitleOptions options = subtitleOptions();
@@ -730,7 +727,6 @@ void TestEngine::outputOverSourceIsRefused()
     QVERIFY(!job.error.isEmpty());
     QCOMPARE(fileBytes(copy), before);
 
-#ifndef Q_OS_WIN   // QFile::link makes a .lnk shortcut on Windows, which paths do not go through.
     // The same file reached through a symbolic link is still the same file.
     const QString link = m_dir.filePath(QStringLiteral("link.mkv"));
     QVERIFY(QFile::link(copy, link));
@@ -739,7 +735,6 @@ void TestEngine::outputOverSourceIsRefused()
     job = run(job);
     QCOMPARE(job.state, Job::State::Failed);
     QCOMPARE(fileBytes(copy), before);
-#endif
 }
 
 void TestEngine::missingInputFailsCleanly()
@@ -884,16 +879,9 @@ void TestEngine::replacingAQueuedJobsInputFails()
     QVERIFY(dir.isValid());
     const QString source = dir.filePath(QStringLiteral("source.mp4"));
     QVERIFY(QFile::copy(m_main, source));
-#ifdef Q_OS_WIN
-    // No symbolic links there (QFile::link makes a shortcut), but the file
-    // system ignores letter case, so this spelling is the same file.
-    const QString alias = dir.filePath(QStringLiteral("SOURCE.MP4"));
-    const QString aliasName = QStringLiteral("SOURCE.MP4");
-#else
     const QString alias = dir.filePath(QStringLiteral("alias.mp4"));
     const QString aliasName = QStringLiteral("alias.mp4");
     QVERIFY(QFile::link(source, alias));
-#endif
     const QByteArray before = fileBytes(source);
 
     JobQueue queue(&m_toolchain);
@@ -911,9 +899,7 @@ void TestEngine::replacingAQueuedJobsInputFails()
     QVERIFY2(queue.job(writerId)->error.contains(aliasName), qPrintable(queue.job(writerId)->error));
     QVERIFY2(queue.job(readerId)->state == Job::State::Done, qPrintable(queue.job(readerId)->error));
     QCOMPARE(fileBytes(source), before);
-#ifndef Q_OS_WIN
     QVERIFY(QFileInfo(alias).isSymLink());
-#endif
 }
 
 void TestEngine::allFinishedOnceWhenLastJobFailsAtStart()
