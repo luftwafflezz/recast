@@ -8,6 +8,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 class QProcess;
 
 // Finds the ffmpeg and ffprobe executables and works out what they can do:
@@ -40,6 +42,13 @@ public:
     // its 10-bit test encode has failed.
     bool hasTenBit(const QString& id) const;
     bool hasFilter(const QString& name) const;
+    // Why this ffmpeg can't run these arguments: an encoder or filter they use
+    // that it was built without (Homebrew's ffmpeg has no libass or libvorbis,
+    // for example). Empty when it can, and while nothing is known yet.
+    QString missingFor(const QStringList& args) const;
+    // The same, given what is available; used by missingFor() and by tests.
+    static QString missingFor(const QStringList& args, const std::function<bool(const QString&)>& hasEncoder,
+                              const std::function<bool(const QString&)>& hasFilter);
     bool hardwareProbeFinished() const { return m_hardwareDone; }
     bool tenBitProbeFinished() const { return m_tenBitDone; }
     HwDevices hwDevices() const { return m_devices; }

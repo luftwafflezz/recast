@@ -3864,6 +3864,58 @@ private slots:
         QVERIFY(Toolchain::toolSearchFolders().isEmpty());
 #endif
     }
+
+    void missingPartsAreNamed()
+    {
+        // As Homebrew's ffmpeg: no libass (so no subtitles filter) and no libvorbis.
+        const auto hasEncoder = [](const QString& id) { return id != QLatin1String("libvorbis"); };
+        const auto hasFilter = [](const QString& name) {
+            return name != QLatin1String("subtitles") && name != QLatin1String("ass");
+        };
+        const auto missing = [&](const QStringList& args) { return Toolchain::missingFor(args, hasEncoder, hasFilter); };
+
+        QVERIFY(missing({"-i", "in.mkv", "-c:v", "libx264", "-c:a", "copy"}).isEmpty());
+        QVERIFY(missing({"-c", "copy"}).isEmpty());
+        QVERIFY2(missing({"-i", "in.mkv", "-c:a", "libvorbis"}).contains(QStringLiteral("libvorbis")),
+                 qPrintable(missing({"-c:a", "libvorbis"})));
+        QVERIFY(!missing({"-c:a:1", "libvorbis"}).isEmpty());
+        QVERIFY(!missing({"-codec:a", "libvorbis"}).isEmpty());
+
+        // Text subtitles need libass; the message says what still works.
+        SubtitleOptions burn;
+        burn.subtitleFile = QStringLiteral("/v/it's, odd; [1].srt");
+        burn.charset = QStringLiteral("CP1252");
+        const MediaInfo video = placeholderAt(QStringLiteral("/v/a.mkv"));
+        const CommandResult burned = Commands::subtitles(video, burn);
+        QVERIFY2(burned.ok(), qPrintable(burned.error));
+        QVERIFY2(missing(burned.args).contains(QStringLiteral("libass")), qPrintable(missing(burned.args)));
+        // Adding the same file as a track needs no filter.
+        burn.action = SubtitleOptions::Action::AddTrack;
+        QVERIFY2(missing(Commands::subtitles(video, burn).args).isEmpty(),
+                 qPrintable(missing(Commands::subtitles(video, burn).args)));
+
+        // Commas inside quotes and escapes are option values, not filters: with
+        // exactly the filters a GIF of anamorphic video uses, nothing is missing.
+        const QSet<QString> gifFilters{"scale", "setsar", "fps", "split", "palettegen", "paletteuse"};
+        const auto onlyGif = [&](const QString& name) { return gifFilters.contains(name); };
+        const QString graph = QStringLiteral("[0:v:0]scale='if(gte(sar,1),round(iw*sar/2)*2,iw)':'if(gte(sar,1),ih,"
+                                             "round(ih/sar/2)*2)',setsar=1,fps=15,scale=480:-1:flags=lanczos,"
+                                             "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse");
+        QVERIFY2(Toolchain::missingFor({"-filter_complex", graph}, hasEncoder, onlyGif).isEmpty(),
+                 qPrintable(Toolchain::missingFor({"-filter_complex", graph}, hasEncoder, onlyGif)));
+        QVERIFY(Toolchain::missingFor({"-vf", QStringLiteral("drawtext=text='a\\,b'")}, hasEncoder, onlyGif)
+                    .contains(QStringLiteral("drawtext")));
+
+        // Every tool's own default command passes against a full ffmpeg.
+        const auto all = [](const QString&) { return true; };
+        GifOptions gif;
+        gif.end = 2;
+        QVERIFY(Toolchain::missingFor(Commands::gif(video, gif).args, all, all).isEmpty());
+
+        // A real toolchain that has not looked at ffmpeg yet knows nothing, so blocks nothing.
+        Toolchain undetected;
+        QVERIFY(undetected.missingFor({"-c:a", "libvorbis", "-vf", "subtitles=x.srt"}).isEmpty());
+    }
 };
 
 // ---------------------------------------------------------------------------

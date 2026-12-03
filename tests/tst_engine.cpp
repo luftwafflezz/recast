@@ -391,7 +391,12 @@ void TestEngine::toolchainReportsCapabilities()
 {
     QVERIFY(!m_toolchain.version().isEmpty());
     QVERIFY(m_toolchain.hasEncoder(QStringLiteral("libx264")));
-    QVERIFY(m_toolchain.hasFilter(QStringLiteral("subtitles")));
+    QVERIFY(m_toolchain.hasFilter(QStringLiteral("scale")));
+    QVERIFY(!m_toolchain.hasFilter(QStringLiteral("no_such_filter")));
+    if (!m_toolchain.hasFilter(QStringLiteral("subtitles")))
+        qInfo("This FFmpeg has no libass: tests that burn in text subtitles are skipped");
+    if (!m_toolchain.hasEncoder(QStringLiteral("libvorbis")))
+        qInfo("This FFmpeg has no libvorbis: Vorbis tests are skipped");
     QVERIFY(!m_toolchain.hasEncoder(QStringLiteral("no_such_encoder")));
 
     Toolchain broken;
@@ -567,22 +572,26 @@ void TestEngine::hostileFileNames()
     QVERIFY2(job.state == Job::State::Done, qPrintable(job.error));
 
     // Subtitle burn-in: both paths travel inside an ffmpeg filter description.
-    SubtitleOptions options;
-    options.action = SubtitleOptions::Action::BurnIn;
-    options.subtitleFile = m_hostileSrt;
-    options.fontSize = 28;
-    options.top = true;
-    CommandResult result = Commands::subtitles(info, options);
-    QVERIFY2(result.ok(), qPrintable(result.error));
-    job = run(makeJob(result, m_hostileVideo, out(QStringLiteral("burned-file.mkv"))));
-    QVERIFY2(job.state == Job::State::Done, qPrintable(job.error + QLatin1Char('\n') + job.log.right(600)));
+    // Needs libass, which some builds (Homebrew's) leave out.
+    CommandResult result;
+    if (m_toolchain.hasFilter(QStringLiteral("subtitles"))) {
+        SubtitleOptions options;
+        options.action = SubtitleOptions::Action::BurnIn;
+        options.subtitleFile = m_hostileSrt;
+        options.fontSize = 28;
+        options.top = true;
+        result = Commands::subtitles(info, options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        job = run(makeJob(result, m_hostileVideo, out(QStringLiteral("burned-file.mkv"))));
+        QVERIFY2(job.state == Job::State::Done, qPrintable(job.error + QLatin1Char('\n') + job.log.right(600)));
 
-    options.fromFile = false;   // the video's own track: the video path is the filter argument
-    options.track = 0;
-    result = Commands::subtitles(info, options);
-    QVERIFY2(result.ok(), qPrintable(result.error));
-    job = run(makeJob(result, m_hostileVideo, out(QStringLiteral("burned-track.mkv"))));
-    QVERIFY2(job.state == Job::State::Done, qPrintable(job.error + QLatin1Char('\n') + job.log.right(600)));
+        options.fromFile = false;   // the video's own track: the video path is the filter argument
+        options.track = 0;
+        result = Commands::subtitles(info, options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        job = run(makeJob(result, m_hostileVideo, out(QStringLiteral("burned-track.mkv"))));
+        QVERIFY2(job.state == Job::State::Done, qPrintable(job.error + QLatin1Char('\n') + job.log.right(600)));
+    }
 
     // Joining without re-encoding: the paths go through the concat list file.
     const QString list = m_dir.filePath(QStringLiteral("list.txt"));
@@ -1058,16 +1067,18 @@ void TestEngine::frameGrabberDeliversFrames()
     plain = ready.at(0).at(0).value<QImage>();
 
     // With the subtitle filter the same frame carries text, so the pictures differ.
-    ready.clear();
-    SubtitleOptions options;
-    options.subtitleFile = m_hostileSrt;
-    request.preFilter = Commands::subtitleFilter(probe(m_main), options);
-    request.copyTimestamps = true;
-    grabber.request(request);
-    QVERIFY(ready.wait(20000));
-    const QImage subtitled = ready.at(0).at(0).value<QImage>();
-    QCOMPARE(subtitled.size(), plain.size());
-    QVERIFY(subtitled != plain);
+    if (m_toolchain.hasFilter(QStringLiteral("subtitles"))) {
+        ready.clear();
+        SubtitleOptions options;
+        options.subtitleFile = m_hostileSrt;
+        request.preFilter = Commands::subtitleFilter(probe(m_main), options);
+        request.copyTimestamps = true;
+        grabber.request(request);
+        QVERIFY(ready.wait(20000));
+        const QImage subtitled = ready.at(0).at(0).value<QImage>();
+        QCOMPARE(subtitled.size(), plain.size());
+        QVERIFY(subtitled != plain);
+    }
 
     // Past the end of the file there is no frame, and that is reported rather than hanging.
     request.preFilter.clear();
@@ -1213,14 +1224,16 @@ void TestEngine::audioOnlySources()
     QVERIFY(!made.hasVideo());
     QCOMPARE(made.primaryAudio()->codec, QStringLiteral("aac"));
 
-    ConvertSettings settings;
-    settings.container = QStringLiteral("ogg");
-    settings.normalize();
-    job = run(makeJob(Commands::convert(probe(m_main), settings), m_main, out(QStringLiteral("main.ogg"))));
-    QVERIFY2(job.state == Job::State::Done, qPrintable(job.error));
-    made = probe(job.outputPath);
-    QVERIFY(!made.hasVideo());
-    QCOMPARE(made.primaryAudio()->codec, QStringLiteral("vorbis"));
+    if (m_toolchain.hasEncoder(QStringLiteral("libvorbis"))) {
+        ConvertSettings settings;
+        settings.container = QStringLiteral("ogg");
+        settings.normalize();
+        job = run(makeJob(Commands::convert(probe(m_main), settings), m_main, out(QStringLiteral("main.ogg"))));
+        QVERIFY2(job.state == Job::State::Done, qPrintable(job.error));
+        made = probe(job.outputPath);
+        QVERIFY(!made.hasVideo());
+        QCOMPARE(made.primaryAudio()->codec, QStringLiteral("vorbis"));
+    }
 
     // Trimming sound alone, both ways.
     TrimOptions options;
@@ -1320,6 +1333,8 @@ void TestEngine::extractAudioFormats()
     QCOMPARE(Commands::extractAudioExtension(main, options), extension);
     const CommandResult result = Commands::extractAudio(main, options);
     QVERIFY2(result.ok(), qPrintable(result.error));
+    if (const QString lacking = m_toolchain.missingFor(result.args); !lacking.isEmpty())
+        QSKIP(qPrintable(lacking));
     const Job job = run(makeJob(result, m_main, out(QStringLiteral("sound-%1-%2.%3").arg(format).arg(track).arg(extension))));
     QVERIFY2(job.state == Job::State::Done, qPrintable(job.error));
     const MediaInfo made = probe(job.outputPath);
@@ -1350,6 +1365,8 @@ void TestEngine::vorbisAcceptsAwkwardSources_data()
 
 void TestEngine::vorbisAcceptsAwkwardSources()
 {
+    if (!m_toolchain.hasEncoder(QStringLiteral("libvorbis")))
+        QSKIP("This FFmpeg was built without libvorbis");
     QFETCH(int, rate);
     QFETCH(QString, layout);
     QFETCH(int, kbps);
@@ -1940,6 +1957,8 @@ void TestEngine::subtitleFilesInOlderEncodings()
     }
 
     // Burned in: the frame during the accented cue differs from the clean picture.
+    if (!m_toolchain.hasFilter(QStringLiteral("subtitles")))
+        QSKIP("This FFmpeg was built without libass, so text subtitles can't be burned in");
     SubtitleOptions burn;
     burn.subtitleFile = path;
     burn.charset = charset;
@@ -2021,6 +2040,8 @@ void TestEngine::subtitleTracks()
 
 void TestEngine::burnedInTextIsInThePicture()
 {
+    if (!m_toolchain.hasFilter(QStringLiteral("subtitles")))
+        QSKIP("This FFmpeg was built without libass, so text subtitles can't be burned in");
     const MediaInfo main = probe(m_main);
     SubtitleOptions options;
     options.action = SubtitleOptions::Action::BurnIn;

@@ -232,8 +232,8 @@ void MergePage::updateState()
     }
 
     const MergeOptions current = options();
-    CommandResult result = Commands::merge(media, current, Commands::mergeExtension(media, current),
-                                           QStringLiteral("files.txt"));
+    CommandResult result = checkedByFfmpeg(Commands::merge(media, current, Commands::mergeExtension(media, current),
+                                                           QStringLiteral("files.txt")));
     if (result.ok() && !current.reencode)
         result.notes << tr("files.txt stands for a list of the %1 files, written when the job is queued.").arg(count);
     commandPreview()->showResult(result, outputPath());
@@ -265,7 +265,8 @@ void MergePage::queueJob()
         listPath = list.fileName();
     }
 
-    const CommandResult result = Commands::merge(media, current, Commands::mergeExtension(media, current), listPath);
+    const CommandResult result =
+        checkedByFfmpeg(Commands::merge(media, current, Commands::mergeExtension(media, current), listPath));
     Job job = makeJob(result, paths, outputPath());
     if (!listPath.isEmpty())
         job.tempFiles << listPath;

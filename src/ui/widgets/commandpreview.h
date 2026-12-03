@@ -29,12 +29,14 @@ public:
 
     QString command() const { return m_command; }
     bool hasProblem() const { return m_hasProblem; }
+    QString problem() const { return m_problem; }
 
 private:
     void setRemark(const QString& text, bool warning);
 
     QString m_command;
     bool m_hasProblem = false;
+    QString m_problem;
     QPlainTextEdit* m_text = nullptr;
     QToolButton* m_copyButton = nullptr;
     QLabel* m_remarkIcon = nullptr;

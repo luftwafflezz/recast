@@ -546,7 +546,7 @@ void SubtitlePage::updateState()
         && !QFileInfo(current.subtitleFile).isFile())
         result.error = tr("The subtitle file was not found");
     else
-        result = Commands::subtitles(media, current);
+        result = checkedByFfmpeg(Commands::subtitles(media, current));
     if (result.ok() && imageTrack)
         result.notes << tr("This track holds pictures of text (as on Blu-ray and DVD), so size and position can't be changed.");
     if (result.ok() && !current.charset.isEmpty())
@@ -597,7 +597,7 @@ void SubtitlePage::queueJob()
         return;
     const MediaInfo& media = m_source->media();
     const SubtitleOptions current = options();
-    const CommandResult result = Commands::subtitles(media, current);
+    const CommandResult result = checkedByFfmpeg(Commands::subtitles(media, current));
     if (!result.ok())
         return;
     QStringList inputs{media.path};

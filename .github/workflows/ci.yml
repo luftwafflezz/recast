@@ -2,8 +2,11 @@
 # Each run also saves pictures of every page in the system's own look.
 name: CI
 
+# Pull requests and main only, so a change pushed for review is tested once
+# (macOS minutes count ten times on private repositories).
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

@@ -90,6 +90,7 @@ void CommandPreview::setCommand(const QString& command, const QStringList& notes
 {
     m_command = command;
     m_hasProblem = false;
+    m_problem.clear();
     m_text->setPlainText(command);
     m_copyButton->setEnabled(!command.isEmpty());
     setRemark(notes.join(QLatin1Char('\n')), false);
@@ -99,6 +100,7 @@ void CommandPreview::setProblem(const QString& message)
 {
     m_command.clear();
     m_hasProblem = true;
+    m_problem = message;
     m_text->clear();
     m_text->setPlaceholderText(tr("No command yet."));
     m_copyButton->setEnabled(false);
@@ -109,6 +111,7 @@ void CommandPreview::setPlaceholder(const QString& message)
 {
     m_command.clear();
     m_hasProblem = false;
+    m_problem.clear();
     m_text->clear();
     m_text->setPlaceholderText(message.isEmpty() ? tr("The command will appear here.") : message);
     m_copyButton->setEnabled(false);

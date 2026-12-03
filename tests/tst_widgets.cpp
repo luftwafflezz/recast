@@ -62,6 +62,14 @@
 #include <algorithm>
 #include <cmath>
 
+// Drag events take the position as QPointF from Qt 6.12; older Qt has only
+// QPoint (deprecated from 6.16).
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+using DragPos = QPointF;
+#else
+using DragPos = QPoint;
+#endif
+
 namespace {
 
 constexpr int kProbeTimeoutMs = 30000;
@@ -632,10 +640,10 @@ void TestWidgets::droppedFilesAreTaken()
     // The list takes files and the contents of folders...
     FileListWidget list(ctx().prober);
     list.resize(500, 200);
-    QDragEnterEvent enter(QPointF(20, 20), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
+    QDragEnterEvent enter(DragPos(20, 20), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(list.viewport(), &enter);
     QVERIFY(enter.isAccepted());
-    QDragMoveEvent move(QPointF(30, 30), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
+    QDragMoveEvent move(DragPos(30, 30), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(list.viewport(), &move);
     QVERIFY(move.isAccepted());
     QDropEvent drop(QPointF(30, 30), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
@@ -645,7 +653,7 @@ void TestWidgets::droppedFilesAreTaken()
     QCOMPARE(list.paths().first(), m_video);
 
     // ...and turns away anything that is not a file.
-    QDragEnterEvent refused(QPointF(20, 20), Qt::CopyAction, &words, Qt::LeftButton, Qt::NoModifier);
+    QDragEnterEvent refused(DragPos(20, 20), Qt::CopyAction, &words, Qt::LeftButton, Qt::NoModifier);
     refused.ignore();
     QApplication::sendEvent(list.viewport(), &refused);
     QVERIFY(!refused.isAccepted());
@@ -655,7 +663,7 @@ void TestWidgets::droppedFilesAreTaken()
 
     // The one-file picker takes the first file dropped on it.
     SourcePicker picker(ctx());
-    QDragEnterEvent pickerEnter(QPointF(5, 5), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
+    QDragEnterEvent pickerEnter(DragPos(5, 5), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(&picker, &pickerEnter);
     QVERIFY(pickerEnter.isAccepted());
     QDropEvent pickerDrop(QPointF(5, 5), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier);

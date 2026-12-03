@@ -57,6 +57,11 @@ A few details that are easy to miss:
 
 On Arch-based systems: `sudo pacman -S --needed qt6-base qt6-svg cmake ninja ffmpeg`
 
+Some FFmpeg builds leave parts out. Homebrew's, the usual one on macOS, has no libass and no
+libvorbis. With such a build everything works except burning in *text* subtitles and making
+Vorbis audio. The Subtitles page and Extract Audio say so instead of starting a job that would
+fail. Install an FFmpeg built with libass and libvorbis to use those two.
+
 ## Build and run
 
 ```bash
