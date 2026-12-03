@@ -2218,9 +2218,11 @@ void TestEngine::burnedInPictureSubtitles()
     // Grabbed frames are 320x180, so the cue's box is at (110,135), 100x30; look inside its border.
     const QRect box(113, 138, 94, 24);
     const QRect top(0, 0, 320, 120);
-    for (const double time : {0.25, 1.0, 1.75, 2.25, 2.75}) {
-        // The same moment of the video: FFmpeg 6 starts the burned file later (see m_muxShift).
-        const QImage burned = grabFrame(job.outputPath, time + m_muxShift);
+    // Each time is halfway between two frames (30 per second): FFmpeg 6 stores the
+    // burned frames a few milliseconds later than the source's, which only changes
+    // the frame found at a time on a frame boundary.
+    for (const double time : {0.25, 1.05, 1.75, 2.25, 2.75}) {
+        const QImage burned = grabFrame(job.outputPath, time);
         const QImage plain = grabFrame(source, time);
         QVERIFY(!burned.isNull() && !plain.isNull());
         QCOMPARE(burned.size(), QSize(320, 180));
