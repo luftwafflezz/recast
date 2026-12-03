@@ -184,7 +184,7 @@ src/ui/       The interface
 tests/        Unit, engine and interface tests
 tools/        ubuntu-ffmpeg.sh: Ubuntu 24.04's FFmpeg 6.1 for test runs
 resources/    Icon and desktop entry
-packaging/    aur/: the PKGBUILD for the recast-git package in the Arch User Repository
+packaging/    aur/: the PKGBUILD for the recast package in the Arch User Repository
 ```
 
 ## License

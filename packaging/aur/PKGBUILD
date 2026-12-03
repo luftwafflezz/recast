@@ -1,7 +1,7 @@
 # Maintainer: Ian Vidricksen <luftwafflez09 at gmail dot com>
 
-pkgname=recast-git
-pkgver=0.1.0.r1.g30070ab
+pkgname=recast
+pkgver=0.1.0
 pkgrel=1
 pkgdesc='Qt front end for FFmpeg: convert, trim, make GIFs, extract audio, merge and subtitle media'
 arch=('x86_64' 'aarch64')
@@ -10,21 +10,13 @@ license=('MIT')
 # namcap can't see these two: Recast runs ffmpeg and ffprobe as programs, and
 # Qt loads qt6-svg as a plugin to draw the SVG icons.
 depends=('ffmpeg' 'glibc' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'qt6-base' 'qt6-svg')
-makedepends=('cmake' 'git' 'ninja')
-provides=('recast')
-conflicts=('recast')
-source=('recast::git+https://github.com/luftwafflezz/recast.git')
-sha256sums=('SKIP')
-
-pkgver() {
-  cd recast
-  local version
-  version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -n 1)
-  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
-}
+makedepends=('cmake' 'ninja')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# Fill in with `updpkgsums` once the v$pkgver tag exists on GitHub.
+sha256sums=('TODO')
 
 build() {
-  cmake -B build -S recast -G Ninja \
+  cmake -B build -S "$pkgname-$pkgver" -G Ninja \
     -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -Wno-dev
@@ -40,5 +32,5 @@ check() {
 
 package() {
   DESTDIR="$pkgdir" cmake --install build
-  install -Dm644 recast/LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 "$pkgname-$pkgver/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/"
 }
