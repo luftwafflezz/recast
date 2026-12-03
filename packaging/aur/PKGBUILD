@@ -1,0 +1,44 @@
+# Maintainer: Your Name <you at example dot com>
+
+pkgname=recast-git
+pkgver=0.1.0.r1.g30070ab
+pkgrel=1
+pkgdesc='Qt front end for FFmpeg: convert, trim, make GIFs, extract audio, merge and subtitle media'
+arch=('x86_64' 'aarch64')
+url='https://github.com/luftwafflezz/recast'
+license=('MIT')
+# namcap can't see these two: Recast runs ffmpeg and ffprobe as programs, and
+# Qt loads qt6-svg as a plugin to draw the SVG icons.
+depends=('ffmpeg' 'glibc' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'qt6-base' 'qt6-svg')
+makedepends=('cmake' 'git' 'ninja')
+provides=('recast')
+conflicts=('recast')
+source=('recast::git+https://github.com/luftwafflezz/recast.git')
+sha256sums=('SKIP')
+
+pkgver() {
+  cd recast
+  local version
+  version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -n 1)
+  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  cmake -B build -S recast -G Ninja \
+    -DCMAKE_BUILD_TYPE=None \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -Wno-dev
+  cmake --build build
+}
+
+check() {
+  # The unit tests need neither FFmpeg nor a display. The other suites run
+  # real FFmpeg jobs for several minutes; run them with
+  # `ctest --test-dir build` in a checkout if you want them.
+  ctest --test-dir build --output-on-failure -R '^units$'
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 recast/LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
