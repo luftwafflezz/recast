@@ -1,6 +1,6 @@
 # Recast
 
-A desktop front end for [FFmpeg](https://ffmpeg.org), written in C++20 with Qt 6 Widgets.
+A Linux desktop front end for [FFmpeg](https://ffmpeg.org), written in C++20 with Qt 6 Widgets.
 
 "Recast" is a working title. To rename the app, change the project name in `CMakeLists.txt`,
 `kAppName` in `src/ui/mainwindow.cpp`, the names set in `src/main.cpp`, and the files in `resources/`.
@@ -44,22 +44,21 @@ A few details that are easy to miss:
 - **Keyboard**: Tab goes down each page in reading order and ends on the page's main button.
   Labels have Alt+letter shortcuts, and no two clash on one page.
 - Hint text is a muted shade of your theme's text color, kept at 4.5:1 contrast or better in light
-  and dark themes. Without an icon theme (Windows, macOS, bare Linux desktops) the six tools get
-  icons of their own.
+  and dark themes. Without an icon theme (on a bare window manager, say) the six tools get icons
+  of their own.
 
 ## Requirements
 
 - Qt 6.5 or newer (Core, Gui, Widgets; Test for the test suite)
 - CMake 3.21 or newer and a C++20 compiler
-- `ffmpeg` and `ffprobe` on the `PATH`, or their locations set in Preferences. On macOS the
-  Homebrew and MacPorts folders are searched too. Developed against FFmpeg 9; anything from
-  FFmpeg 5 on should work.
+- `ffmpeg` and `ffprobe` on the `PATH`, or their locations set in Preferences. Developed against
+  FFmpeg 9, and tested with FFmpeg 6.1 (Ubuntu 24.04's) on every push; anything from FFmpeg 5 on
+  should work.
 
 On Arch-based systems: `sudo pacman -S --needed qt6-base qt6-svg cmake ninja ffmpeg`
 
-Some FFmpeg builds leave parts out. Homebrew's, the usual one on macOS, has no libass and no
-libvorbis. With such a build everything works except burning in *text* subtitles and making
-Vorbis audio. The Subtitles page and Extract Audio say so instead of starting a job that would
+Some FFmpeg builds leave parts out, most often libass and libvorbis. Without them everything
+works except burning in *text* subtitles and making Vorbis audio. The Subtitles page and Extract Audio say so instead of starting a job that would
 fail. Install an FFmpeg built with libass and libvorbis to use those two.
 
 ## Build and run
@@ -80,14 +79,14 @@ To install system-wide (program, menu entry and icon): `sudo cmake --install bui
 ctest --test-dir build --output-on-failure
 ```
 
-- `units` (243 tests): the command builders, parsers and naming rules. Needs no FFmpeg.
-- `engine` (118 tests): runs the real FFmpeg. Covers every preset, every hardware encoder that works
+- `units` (245 tests): the command builders, parsers and naming rules. Needs no FFmpeg.
+- `engine` (120 tests): runs the real FFmpeg. Covers every preset, every hardware encoder that works
   on the machine, each tool's options, Blu-ray and DVD picture subtitles (written by the test
   itself), awkward file names, and the safety and failure paths described below.
 - `widgets` (26 tests): each shared widget, the queue panel and the dialogs on their own, driven
   with mouse and keyboard events, including readable hint colors, whole-line text boxes and
   Alt+letter shortcuts.
-- `ui` (32 tests): drives every page the way a user would, headless, and checks the files produced,
+- `ui` (33 tests): drives every page the way a user would, headless, and checks the files produced,
   the Tab order and the shortcuts. One test adds 300 files to a page and fails if the window stops
   responding for a second.
 
@@ -96,14 +95,10 @@ picture of every page, the queue and the dialogs.
 
 The `engine`, `widgets` and `ui` tests are skipped when FFmpeg is not installed.
 
-On GitHub, every push builds the app and runs all four suites on three systems
-([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
-
-- Windows with Microsoft's compiler (MSVC), Qt 6.10 and FFmpeg 9.1
-- macOS on Apple silicon with Qt 6.12 and Homebrew's FFmpeg
-- Linux with Qt 6.5, the oldest supported, and Ubuntu's FFmpeg 6.1
-
-Each run keeps pictures of every page in that system's own look, under the run's artifacts.
+On GitHub, every push builds the app and runs all four suites on Ubuntu 24.04 with Qt 6.5, the
+oldest supported, and Ubuntu's FFmpeg 6.1
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Each run keeps pictures of every page
+under the run's artifacts.
 
 ## How it treats your files
 
@@ -156,9 +151,9 @@ test encode succeeds. Hardware AV1 and VP9 encoders use their own quality scale 
   slow for lists of many hundreds of files.
 - The time fields cannot show positions of 24 hours or more.
 - No two-pass encoding, and a running job cannot be paused (the queue can).
-- Built and tested on Linux only. The build is set up for Windows (no console window) and macOS
-  (an app bundle), but neither has been compiled; set `MACOSX_BUNDLE_GUI_IDENTIFIER` in
-  `src/CMakeLists.txt` to your own reverse-DNS name before shipping a Mac build.
+- Linux only for now. The code has some groundwork for Windows and macOS (file names compared
+  without regard to letter case there, the build options for an app bundle), but neither system
+  is built or tested.
 - Of the hardware encoders, only VAAPI and Vulkan have been run (on AMD). NVENC, Quick Sync and AMF
   are untested.
 

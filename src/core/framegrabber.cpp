@@ -104,6 +104,7 @@ void FrameGrabber::launch()
 
     process->start(m_toolchain->ffmpeg(),
                    Commands::frameGrab(request.path, request.time, request.maxWidth, request.videoIndex,
-                                       request.preFilter, request.copyTimestamps, request.pictureSubtitleTrack),
+                                       request.preFilter, request.copyTimestamps, request.pictureSubtitleTrack,
+                                       m_toolchain->scaleTakesReference()),
                    QIODevice::ReadOnly);
 }

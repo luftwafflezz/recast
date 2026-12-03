@@ -156,6 +156,8 @@ void Toolchain::detect()
             m_version = match.captured(1);
             m_compiledEncoders = parseEncoders(runQuick(m_ffmpeg, {"-hide_banner", "-encoders"}));
             m_filters = parseFilters(runQuick(m_ffmpeg, {"-hide_banner", "-filters"}));
+            // FFmpeg 7.1 and later list scale's inputs as "dynamic"; before, it had one.
+            m_scaleReference = runQuick(m_ffmpeg, {"-hide_banner", "-h", "filter=scale"}).contains("dynamic");
             m_available = true;
         }
     }

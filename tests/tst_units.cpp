@@ -3145,6 +3145,11 @@ private slots:
                                 "scale=w='min(640,iw)':h=-2[v]"));
         VERIFY_RUN(pictures, "-map [v] -frames:v 1 -f image2pipe -c:v png pipe:1");
         QVERIFY(!pictures.contains(QStringLiteral("-vf")));
+        // Before FFmpeg 7.1 scale has no reference input: scale2ref does the same.
+        const QStringList older = Commands::frameGrab(QStringLiteral("/v/a.mkv"), 25, 640, 1, QString(), false, 2, false);
+        QCOMPARE(valueOf(older, "-filter_complex"),
+                 QStringLiteral("[1:s:2][0:v:1]scale2ref=w=iw:h=ih[subs][main];[main][subs]overlay,"
+                                "scale=w='min(640,iw)':h=-2[v]"));
         const QStringList early = Commands::frameGrab(QStringLiteral("/v/a.mkv"), 4, 640, 0, QString(), false, 0);
         VERIFY_RUN(early, "-copyts -ss 4 -i /v/a.mkv -to 5 -i /v/a.mkv");
         const QStringList first = Commands::frameGrab(QStringLiteral("/v/a.mkv"), 0, 640, 0, QString(), false, 0);

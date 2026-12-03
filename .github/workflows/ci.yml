@@ -1,9 +1,9 @@
-# Builds Recast and runs all four test suites on Windows, macOS and Linux.
-# Each run also saves pictures of every page in the system's own look.
+# Builds Recast and runs all four test suites on Linux, with the oldest Qt the
+# README promises and Ubuntu's own (older) FFmpeg: the newest versions are
+# covered by building on a current desktop. Recast is Linux-only for now.
+# Each run also saves pictures of every page.
 name: CI
 
-# Pull requests and main only, so a change pushed for review is tested once
-# (macOS minutes count ten times on private repositories).
 on:
   push:
     branches: [main]
@@ -17,26 +17,9 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    name: Linux · Qt 6.5 · FFmpeg 6
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Windows · MSVC · Qt 6.10
-            os: windows-latest
-            qt: 6.10.3
-            arch: win64_msvc2022_64
-          - name: macOS · Apple silicon · Qt 6.12 · Homebrew FFmpeg
-            os: macos-latest
-            qt: 6.12.1
-            arch: clang_64
-          # The oldest Qt the README promises, with Ubuntu's older FFmpeg.
-          - name: Linux · Qt 6.5 · FFmpeg 6
-            os: ubuntu-24.04
-            qt: 6.5.3
-            arch: gcc_64
 
     steps:
       - uses: actions/checkout@v7
@@ -44,42 +27,20 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: ${{ matrix.qt }}
-          arch: ${{ matrix.arch }}
+          version: 6.5.3
+          arch: gcc_64
           cache: true
 
-      - name: Install FFmpeg and Ninja (Linux)
-        if: runner.os == 'Linux'
+      - name: Install FFmpeg and Ninja
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg ninja-build
 
-      - name: Install FFmpeg and Ninja (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ffmpeg ninja
-
-      - name: Install FFmpeg and Ninja (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-gpl-9.1.zip"
-          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
-          Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
-          $bin = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
-          Add-Content $env:GITHUB_PATH $bin
-          choco install ninja -y --no-progress
-
-      - name: Set up MSVC
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-
       - name: Versions
-        shell: bash
         run: |
           cmake --version | head -1
           ninja --version
           ffmpeg -hide_banner -version | head -1
-          echo "ffmpeg at: $(command -v ffmpeg)"
           ffmpeg -hide_banner -filters 2>/dev/null | grep -E " (subtitles|ass) " || echo "no subtitles filter (FFmpeg built without libass)"
 
       - name: Configure
@@ -92,30 +53,22 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure --timeout 1800
 
-      # Pictures of every page in the system's own style (offscreen on Linux,
-      # where the runner has no display).
+      # The runner has no display, so the pages are drawn offscreen.
       - name: Screenshots
         if: always() && steps.build.outcome == 'success'
         continue-on-error: true
-        shell: bash
         env:
+          QT_QPA_PLATFORM: offscreen
           RECAST_SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then export QT_QPA_PLATFORM=offscreen; fi
-          run() {
-            for p in "build/tests/$1" "build/tests/$1.exe" "build/tests/$1.app/Contents/MacOS/$1"; do
-              if [ -f "$p" ]; then "$p" screenshots; return; fi
-            done
-            echo "$1 not found"; return 1
-          }
-          run tst_widgets
-          run tst_ui
+          build/tests/tst_widgets screenshots
+          build/tests/tst_ui screenshots
 
       - name: Upload screenshots and test logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ runner.os }}-results
+          name: linux-results
           path: |
             screenshots/
             build/Testing/Temporary/LastTest*.log

@@ -5,6 +5,7 @@
 #include "core/outputnaming.h"
 #include "core/subtitletext.h"
 #include "core/timefmt.h"
+#include "core/toolchain.h"
 #include "ui/toolicons.h"
 #include "ui/uiutil.h"
 #include "ui/widgets/commandpreview.h"
@@ -328,6 +329,7 @@ SubtitleOptions SubtitlePage::options() const
     options.language = m_language->text().trimmed();
     options.makeDefault = m_makeDefault->isChecked();
     options.quality = m_quality->currentData().toInt();
+    options.scaleByReference = ctx().toolchain->scaleTakesReference();
     return options;
 }
 

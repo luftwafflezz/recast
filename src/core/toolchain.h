@@ -42,6 +42,9 @@ public:
     // its 10-bit test encode has failed.
     bool hasTenBit(const QString& id) const;
     bool hasFilter(const QString& name) const;
+    // True when the scale filter takes a reference input (scale=rw:rh), which
+    // FFmpeg 7.1 added; older versions need scale2ref instead.
+    bool scaleTakesReference() const { return m_scaleReference; }
     // Why this ffmpeg can't run these arguments: an encoder or filter they use
     // that it was built without (Homebrew's ffmpeg has no libass or libvorbis,
     // for example). Empty when it can, and while nothing is known yet.
@@ -87,6 +90,7 @@ private:
     bool m_available = false;
     bool m_hardwareDone = false;
     bool m_tenBitDone = false;
+    bool m_scaleReference = true;
     QSet<QString> m_compiledEncoders;
     QSet<QString> m_filters;
     QSet<QString> m_workingHardware;

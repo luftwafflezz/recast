@@ -62,6 +62,7 @@ struct SubtitleOptions {
     QString language = QStringLiteral("eng");
     bool makeDefault = true;
     int quality = 1;
+    bool scaleByReference = true;   // Toolchain::scaleTakesReference(): false before FFmpeg 7.1
 };
 
 // Pure functions that turn options into ffmpeg arguments. Nothing here touches
@@ -97,7 +98,7 @@ QString subtitleFilter(const MediaInfo& video, const SubtitleOptions& options);
 // the way the burn-in job does; `preFilter` and `copyTimestamps` are then unused.
 QStringList frameGrab(const QString& path, double time, int maxWidth, int videoIndex = 0,
                       const QString& preFilter = QString(), bool copyTimestamps = false,
-                      int pictureSubtitleTrack = -1);
+                      int pictureSubtitleTrack = -1, bool scaleByReference = true);
 
 // Fits a frame inside the box for a "1080p"-style limit; never upscales.
 QSize scaledSize(const QSize& source, int maxHeight);

@@ -197,7 +197,15 @@ private:
     QStringList leftovers(const QString& folder) const;   // temporary ".part" files
     QString probeValue(const QString& path, const QStringList& args) const;
     QImage grabFrame(const QString& path, double time);
+    void pictureSubtitleSources();   // columns and rows shared by the picture subtitle tests
     QStringList subtitleEvents(const QString& path) const;   // decoded "pts,end,rects" lines of s:0
+    // Options as the Subtitles page makes them for this ffmpeg.
+    SubtitleOptions subtitleOptions() const
+    {
+        SubtitleOptions options;
+        options.scaleByReference = m_toolchain.scaleTakesReference();
+        return options;
+    }
 
     QTemporaryDir m_dir;
     QString m_outDir;
@@ -214,6 +222,10 @@ private:
     // showing kCueBox during kCues (see pgsFile()).
     QString m_sup;       // the Blu-ray subtitle stream on its own, 640x360 canvas
     QString m_pgs;       // ...in Matroska
+    // How much later than kCues the cues in m_pgs start: before FFmpeg 7, the
+    // Matroska muxer moves every track later by the AAC encoder's delay (1024
+    // samples, 0.023 s at 44.1 kHz). Zero with FFmpeg 7 and later.
+    double m_muxShift = 0;
     QString m_pgsBig;    // the same video with a 1920x1080 Blu-ray canvas
     QString m_dvd;       // the same video with a DVD (VobSub) track
     QString m_dvdBig;    // the same video with a DVD track made for 720x576
@@ -350,6 +362,10 @@ void TestEngine::initTestCase()
     m_dvdMp4 = m_dir.filePath(QStringLiteral("dvd.mp4"));
     m_pictures = m_dir.filePath(QStringLiteral("pictures.mkv"));
     m_dvdBig = m_dir.filePath(QStringLiteral("dvd-576.mkv"));
+    const QStringList pgsEvents = subtitleEvents(m_pgs);
+    QVERIFY(!pgsEvents.isEmpty());
+    m_muxShift = pgsEvents.first().section(QLatin1Char(','), 0, 0).toDouble() - kCues.first().first;
+    QVERIFY2(m_muxShift > -0.001 && m_muxShift < 0.05, qPrintable(pgsEvents.first()));
     QVERIFY(ffmpeg({"-fix_sub_duration", "-i", m_pgs, "-map", "0", "-c:v", "copy", "-c:a", "copy", "-c:s", "dvdsub", m_dvd}));
     QVERIFY(ffmpeg({"-fix_sub_duration", "-i", palPgs, "-map", "0", "-c:v", "copy", "-c:a", "copy", "-c:s", "dvdsub", m_dvdBig}));
     QVERIFY(ffmpeg({"-i", m_dvd, "-map", "0", "-c", "copy", m_dvdMp4}));
@@ -575,7 +591,7 @@ void TestEngine::hostileFileNames()
     // Needs libass, which some builds (Homebrew's) leave out.
     CommandResult result;
     if (m_toolchain.hasFilter(QStringLiteral("subtitles"))) {
-        SubtitleOptions options;
+        SubtitleOptions options = subtitleOptions();
         options.action = SubtitleOptions::Action::BurnIn;
         options.subtitleFile = m_hostileSrt;
         options.fontSize = 28;
@@ -1069,7 +1085,7 @@ void TestEngine::frameGrabberDeliversFrames()
     // With the subtitle filter the same frame carries text, so the pictures differ.
     if (m_toolchain.hasFilter(QStringLiteral("subtitles"))) {
         ready.clear();
-        SubtitleOptions options;
+        SubtitleOptions options = subtitleOptions();
         options.subtitleFile = m_hostileSrt;
         request.preFilter = Commands::subtitleFilter(probe(m_main), options);
         request.copyTimestamps = true;
@@ -1478,7 +1494,7 @@ void TestEngine::blurayAndDvdAudioStaysLossless()
     QCOMPARE(pcmHash(job.outputPath), sourceHash);
 
     // Add Track writes an MKV for these sources, with the same conversion.
-    SubtitleOptions add;
+    SubtitleOptions add = subtitleOptions();
     add.action = SubtitleOptions::Action::AddTrack;
     add.subtitleFile = m_srt;
     QCOMPARE(Commands::subtitleExtension(info, add), QStringLiteral("mkv"));
@@ -1839,7 +1855,7 @@ void TestEngine::hevcCopiesAreTaggedHvc1()
     QCOMPARE(probeValue(job.outputPath, tagQuery).trimmed(), QStringLiteral("hvc1"));
 
     // Add Track.
-    SubtitleOptions add;
+    SubtitleOptions add = subtitleOptions();
     add.action = SubtitleOptions::Action::AddTrack;
     add.subtitleFile = m_srt;
     result = Commands::subtitles(probe(hev1), add);
@@ -1930,7 +1946,7 @@ void TestEngine::subtitleFilesInOlderEncodings()
     file.close();
     QVERIFY(!SubtitleText::readableAsIs(path));
 
-    SubtitleOptions options;
+    SubtitleOptions options = subtitleOptions();
     options.action = SubtitleOptions::Action::AddTrack;
     options.subtitleFile = path;
     options.charset = charset;
@@ -1959,7 +1975,7 @@ void TestEngine::subtitleFilesInOlderEncodings()
     // Burned in: the frame during the accented cue differs from the clean picture.
     if (!m_toolchain.hasFilter(QStringLiteral("subtitles")))
         QSKIP("This FFmpeg was built without libass, so text subtitles can't be burned in");
-    SubtitleOptions burn;
+    SubtitleOptions burn = subtitleOptions();
     burn.subtitleFile = path;
     burn.charset = charset;
     burn.fontSize = 36;
@@ -1978,7 +1994,7 @@ void TestEngine::subtitleFilesInOlderEncodings()
 void TestEngine::everyLegacyEncodingIsKnownToFfmpeg()
 {
     for (const auto& encoding : SubtitleText::legacyEncodings()) {
-        SubtitleOptions options;
+        SubtitleOptions options = subtitleOptions();
         options.action = SubtitleOptions::Action::AddTrack;
         options.subtitleFile = m_srt;
         options.charset = encoding.first;
@@ -1991,7 +2007,7 @@ void TestEngine::everyLegacyEncodingIsKnownToFfmpeg()
 
 void TestEngine::subtitleTracks()
 {
-    SubtitleOptions options;
+    SubtitleOptions options = subtitleOptions();
     options.action = SubtitleOptions::Action::AddTrack;
     options.subtitleFile = m_srt;
     options.language = QStringLiteral("deu");
@@ -2026,7 +2042,7 @@ void TestEngine::subtitleTracks()
     QVERIFY(!made.subtitleStreams().at(0).isDefault);
 
     // A track saved to a file keeps its text and timing.
-    options = SubtitleOptions();
+    options = subtitleOptions();
     options.action = SubtitleOptions::Action::Extract;
     options.fromFile = false;
     options.track = 0;
@@ -2035,7 +2051,9 @@ void TestEngine::subtitleTracks()
     QVERIFY2(job.state == Job::State::Done, qPrintable(job.error));
     const QByteArray text = fileBytes(job.outputPath);
     QVERIFY(text.contains("First line"));
-    QVERIFY(text.contains("00:00:01,600 --> 00:00:02,800"));
+    // To the millisecond with FFmpeg 7 and later; FFmpeg 6 starts the cue 23 ms late (see m_muxShift).
+    static const QRegularExpression cue(QStringLiteral("00:00:01,6\\d\\d --> 00:00:02,8\\d\\d"));
+    QVERIFY2(QString::fromUtf8(text).contains(cue), text.constData());
 }
 
 void TestEngine::burnedInTextIsInThePicture()
@@ -2043,7 +2061,7 @@ void TestEngine::burnedInTextIsInThePicture()
     if (!m_toolchain.hasFilter(QStringLiteral("subtitles")))
         QSKIP("This FFmpeg was built without libass, so text subtitles can't be burned in");
     const MediaInfo main = probe(m_main);
-    SubtitleOptions options;
+    SubtitleOptions options = subtitleOptions();
     options.action = SubtitleOptions::Action::BurnIn;
     options.subtitleFile = m_srt;
     Job burned = makeJob(Commands::subtitles(main, options), m_main, out(QStringLiteral("burned.mkv")));
@@ -2085,8 +2103,17 @@ void TestEngine::burnedInTextIsInThePicture()
 namespace {
 
 // The decoded events of the Blu-ray fixtures: each cue, then the empty one that clears it.
-const QStringList kBlurayEvents{"0.500000,4294967295,1", "1.500000,4294967295,0",
-                                "2.000000,4294967295,1", "2.500000,4294967295,0"};
+// The decoded Blu-ray cues of kCues: each shown, then cleared. `shift` is m_muxShift
+// for a file made from m_pgs.
+QStringList blurayEvents(double shift = 0)
+{
+    QStringList events;
+    for (const auto& [start, end] : kCues) {
+        events << QStringLiteral("%1,4294967295,1").arg(start + shift, 0, 'f', 6);
+        events << QStringLiteral("%1,4294967295,0").arg(end + shift, 0, 'f', 6);
+    }
+    return events;
+}
 
 bool cueShowing(double time)
 {
@@ -2104,9 +2131,9 @@ void TestEngine::pictureSubtitleFixtures()
     // The hand-written stream is a Blu-ray subtitle stream that FFmpeg decodes as intended...
     QCOMPARE(probeValue(m_sup, {"-show_entries", "stream=codec_name,width,height"}),
              QStringLiteral("hdmv_pgs_subtitle,640,360"));
-    QCOMPARE(subtitleEvents(m_sup), kBlurayEvents);
-    QCOMPARE(subtitleEvents(m_pgs), kBlurayEvents);
-    QCOMPARE(subtitleEvents(m_pgsBig), kBlurayEvents);
+    QCOMPARE(subtitleEvents(m_sup), blurayEvents());
+    QCOMPARE(subtitleEvents(m_pgs), blurayEvents(m_muxShift));
+    QCOMPARE(subtitleEvents(m_pgsBig), blurayEvents(m_muxShift));
     QCOMPARE(probeValue(m_pgsBig, {"-select_streams", "s:0", "-show_entries", "stream=codec_name,width,height"}),
              QStringLiteral("hdmv_pgs_subtitle,1920,1080"));
 
@@ -2134,7 +2161,7 @@ void TestEngine::pictureSubtitleFixtures()
     for (int i = 0; i < dvd.size(); ++i) {
         const QStringList fields = dvd.at(i).split(QLatin1Char(','));
         QCOMPARE(fields.size(), 3);
-        QCOMPARE(fields.at(0).toDouble(), kCues.at(i).first);
+        QVERIFY2(qAbs(fields.at(0).toDouble() - m_muxShift - kCues.at(i).first) < 0.001, qPrintable(dvd.at(i)));
         const double shown = fields.at(1).toDouble() / 1000.0;
         QVERIFY2(qAbs(shown - (kCues.at(i).second - kCues.at(i).first)) < 0.05, qPrintable(dvd.at(i)));
         QCOMPARE(fields.at(2), QStringLiteral("1"));
@@ -2142,26 +2169,40 @@ void TestEngine::pictureSubtitleFixtures()
     QCOMPARE(probe(m_dvdMp4).subtitleStreams().first().codec, QStringLiteral("dvd_subtitle"));
 }
 
-void TestEngine::burnedInPictureSubtitles_data()
+void TestEngine::pictureSubtitleSources()
 {
     QTest::addColumn<QString>("source");
     QTest::addColumn<int>("track");
-    QTest::newRow("Blu-ray") << m_pgs << 0;
-    QTest::newRow("DVD") << m_dvd << 0;
-    QTest::newRow("Blu-ray made for 1920x1080, over 640x360") << m_pgsBig << 0;
-    QTest::newRow("DVD made for 720x576, over 640x360") << m_dvdBig << 0;
-    QTest::newRow("the DVD track of a file with two") << m_pictures << 1;
+    QTest::addColumn<bool>("scale2ref");
+    QTest::newRow("Blu-ray") << m_pgs << 0 << false;
+    QTest::newRow("DVD") << m_dvd << 0 << false;
+    QTest::newRow("Blu-ray made for 1920x1080, over 640x360") << m_pgsBig << 0 << false;
+    QTest::newRow("DVD made for 720x576, over 640x360") << m_dvdBig << 0 << false;
+    QTest::newRow("the DVD track of a file with two") << m_pictures << 1 << false;
+}
+
+void TestEngine::burnedInPictureSubtitles_data()
+{
+    pictureSubtitleSources();
+    // The form used before FFmpeg 7.1, tested wherever scale2ref is still there.
+    QTest::newRow("Blu-ray made for 1920x1080, with scale2ref") << m_pgsBig << 0 << true;
+    QTest::newRow("DVD made for 720x576, with scale2ref") << m_dvdBig << 0 << true;
 }
 
 void TestEngine::burnedInPictureSubtitles()
 {
     QFETCH(QString, source);
     QFETCH(int, track);
+    QFETCH(bool, scale2ref);
+    if (scale2ref && !m_toolchain.hasFilter(QStringLiteral("scale2ref")))
+        QSKIP("This FFmpeg no longer has scale2ref");
     const MediaInfo input = probe(source);
     QVERIFY(input.subtitleStreams().size() > track);
     QVERIFY(Codecs::isBitmapSubtitle(input.subtitleStreams().at(track).codec));
 
-    SubtitleOptions options;
+    SubtitleOptions options = subtitleOptions();
+    if (scale2ref)
+        options.scaleByReference = false;
     options.action = SubtitleOptions::Action::BurnIn;
     options.fromFile = false;
     options.track = track;
@@ -2172,6 +2213,7 @@ void TestEngine::burnedInPictureSubtitles()
     QVERIFY2(result.ok(), qPrintable(result.error));
     const QString command = result.args.join(QLatin1Char(' '));
     QVERIFY2(command.contains(QLatin1String("overlay")), qPrintable(command));
+    QCOMPARE(command.contains(QLatin1String("scale2ref")), !options.scaleByReference);
     QVERIFY2(!command.contains(QLatin1String("force_style")) && !command.contains(QLatin1String("subtitles=")),
              qPrintable(command));
 
@@ -2213,7 +2255,7 @@ void TestEngine::burnedInPictureSubtitles()
 
 void TestEngine::pictureSubtitlePreview_data()
 {
-    burnedInPictureSubtitles_data();
+    pictureSubtitleSources();
 }
 
 void TestEngine::pictureSubtitlePreview()
@@ -2301,7 +2343,7 @@ void TestEngine::pictureSubtitlesOnAwkwardVideo()
         make << "-vf" << QStringLiteral("setsar=") + sampleAspect;
     QVERIFY(ffmpeg(make << source));
 
-    SubtitleOptions options;
+    SubtitleOptions options = subtitleOptions();
     options.action = SubtitleOptions::Action::BurnIn;
     options.fromFile = false;
     const CommandResult result = Commands::subtitles(probe(source), options);
@@ -2340,7 +2382,7 @@ void TestEngine::pictureSubtitleFilesAreRefused()
     const MediaInfo video = probe(m_hd);
     for (const auto action : {SubtitleOptions::Action::BurnIn, SubtitleOptions::Action::AddTrack}) {
         for (const QString& file : {m_sup, QStringLiteral("/s/MOVIE.SUP"), QStringLiteral("/s/movie.idx")}) {
-            SubtitleOptions options;
+            SubtitleOptions options = subtitleOptions();
             options.action = action;
             options.subtitleFile = file;
             const CommandResult result = Commands::subtitles(video, options);
@@ -2353,7 +2395,7 @@ void TestEngine::pictureSubtitleFilesAreRefused()
 
 void TestEngine::extractPictureSubtitles()
 {
-    SubtitleOptions options;
+    SubtitleOptions options = subtitleOptions();
     options.action = SubtitleOptions::Action::Extract;
     options.fromFile = false;
     options.track = 0;
@@ -2367,7 +2409,7 @@ void TestEngine::extractPictureSubtitles()
     QVERIFY2(job.state == Job::State::Done, qPrintable(job.error));
     QCOMPARE(probeValue(job.outputPath, {"-show_entries", "format=format_name:stream=codec_name,width,height"}),
              QStringLiteral("hdmv_pgs_subtitle,640,360\nsup"));
-    QCOMPARE(subtitleEvents(job.outputPath), kBlurayEvents);
+    QCOMPARE(subtitleEvents(job.outputPath), blurayEvents(m_muxShift));
 
     // A DVD track cannot be saved as text, and no job is made for it.
     options.track = 1;
@@ -2411,7 +2453,7 @@ void TestEngine::convertKeepsPictureSubtitles()
             QCOMPARE(made.subtitleStreams().size(), 2);
             QCOMPARE(made.subtitleStreams().at(0).codec, QStringLiteral("hdmv_pgs_subtitle"));
             QCOMPARE(made.subtitleStreams().at(1).codec, QStringLiteral("dvd_subtitle"));
-            QCOMPARE(subtitleEvents(job.outputPath), kBlurayEvents);
+            QCOMPARE(subtitleEvents(job.outputPath), blurayEvents(m_muxShift));
             continue;
         }
         // The others leave them out and say so, one note per track.
@@ -2425,7 +2467,7 @@ void TestEngine::convertKeepsPictureSubtitles()
 
 void TestEngine::addTrackBesidePictureSubtitles()
 {
-    SubtitleOptions options;
+    SubtitleOptions options = subtitleOptions();
     options.action = SubtitleOptions::Action::AddTrack;
     options.subtitleFile = m_srt;
     options.language = QStringLiteral("deu");
@@ -2448,7 +2490,7 @@ void TestEngine::addTrackBesidePictureSubtitles()
     QCOMPARE(made.subtitleStreams().at(1).language, QStringLiteral("deu"));
     QVERIFY(made.subtitleStreams().at(1).isDefault);
     QVERIFY(!made.subtitleStreams().at(0).isDefault);
-    QCOMPARE(subtitleEvents(job.outputPath), kBlurayEvents);
+    QCOMPARE(subtitleEvents(job.outputPath), blurayEvents(m_muxShift));
 
     // A Blu-ray track can't be in an MP4, so the tool meets one only in a file
     // misnamed .mp4 (really Matroska). The output is a true MP4 without that track.
