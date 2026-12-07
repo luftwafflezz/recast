@@ -703,6 +703,25 @@ private slots:
         QCOMPARE(stream.isTenBit(), tenBit);
     }
 
+    void bitrateFromTags()
+    {
+        // mkvmerge states a track's rate in a BPS tag, not in ffprobe's bit_rate.
+        const QByteArray json = R"({"format": {"format_name": "matroska,webm", "duration": "10.0", "bit_rate": "6200000"},
+            "streams": [
+              {"index": 0, "codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720,
+               "tags": {"BPS": "5800000", "DURATION": "00:00:10.000000000"}},
+              {"index": 1, "codec_type": "audio", "codec_name": "aac", "sample_rate": "48000", "channels": 2,
+               "bit_rate": "192000", "tags": {"BPS": "1"}},
+              {"index": 2, "codec_type": "audio", "codec_name": "opus", "sample_rate": "48000", "channels": 2}
+            ]})";
+        const MediaInfo info = MediaInfo::fromJson(json, QStringLiteral("/v/a.mkv"));
+        QVERIFY2(info.valid, qPrintable(info.error));
+        QCOMPARE(info.bitRate, 6'200'000);
+        QCOMPARE(info.streams.at(0).bitRate, 5'800'000);
+        QCOMPARE(info.streams.at(1).bitRate, 192'000);   // bit_rate wins when both are there
+        QCOMPARE(info.streams.at(2).bitRate, 0);
+    }
+
     void invalidInput_data()
     {
         QTest::addColumn<QByteArray>("json");
@@ -1116,6 +1135,90 @@ private slots:
                        "-pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart"));
         QCOMPARE(result.duration, 60.0);
         QVERIFY(result.notes.isEmpty());
+    }
+
+    void bitrateSameAsSource()
+    {
+        MediaInfo info = MediaInfo::placeholder();
+        info.streams[0].bitRate = 8'400'000;
+        info.streams[1].bitRate = 128'400;
+        ConvertSettings s;
+        s.constantQuality = false;
+        s.videoBitrateKbps = 0;
+        s.audioBitrateKbps = 0;
+        CommandResult result = Commands::convert(info, s);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        VERIFY_RUN(result.args, "-c:v libx264 -preset medium -b:v 8400k");
+        VERIFY_RUN(result.args, "-c:a aac -b:a:0 128k");
+        QVERIFY2(result.notes.isEmpty(), qPrintable(result.notes.join(QLatin1Char('\n'))));
+
+        // Quality mode has no bitrate to copy.
+        s.constantQuality = true;
+        result = Commands::convert(info, s);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(valueOf(result.args, "-b:v"), QString());
+        s.constantQuality = false;
+
+        // No rate of its own (Matroska made by FFmpeg): the file's, less the audio's.
+        info.streams[0].bitRate = 0;
+        info.bitRate = 8'600'000;
+        result = Commands::convert(info, s);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(valueOf(result.args, "-b:v"), QStringLiteral("8472k"));
+        QCOMPARE(result.notes.size(), 1);
+        QVERIFY2(result.notes.first().contains(QLatin1String("estimated")), qPrintable(result.notes.first()));
+        // ...or its size over its length...
+        info.bitRate = 0;
+        info.size = 60'000'000;
+        result = Commands::convert(info, s);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(valueOf(result.args, "-b:v"), QStringLiteral("7872k"));
+        // ...and with neither, nothing to go on.
+        info.size = 0;
+        result = Commands::convert(info, s);
+        QVERIFY(!result.ok());
+        QVERIFY2(result.error.contains(QLatin1String("same as source")), qPrintable(result.error));
+        QVERIFY(result.args.isEmpty());
+        info.streams[0].bitRate = 8'400'000;
+
+        // Every track at its own rate, within what the encoder offers.
+        StreamInfo lossless = info.streams[1];
+        lossless.index = 2;
+        lossless.typeIndex = 1;
+        lossless.codec = QStringLiteral("flac");
+        lossless.bitRate = 900'000;
+        StreamInfo unknown = info.streams[1];
+        unknown.index = 3;
+        unknown.typeIndex = 2;
+        unknown.bitRate = 0;
+        info.streams << lossless << unknown;
+        s.allAudioTracks = true;
+        result = Commands::convert(info, s);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        VERIFY_RUN(result.args, "-map 0:a");
+        VERIFY_RUN(result.args, "-c:a aac -b:a:0 128k -b:a:1 320k -b:a:2 160k");
+        QCOMPARE(result.notes,
+                 QStringList({QStringLiteral("Audio track 2 is 900 kb/s, outside what AAC offers, so it is encoded at 320 kb/s"),
+                              QStringLiteral("Audio track 3 doesn't state its bitrate, so it is encoded at 160 kb/s")}));
+
+        // Vorbis runs in quality mode, track by track too; lossless audio has no bitrate.
+        s.container = QStringLiteral("mkv");
+        s.audioEncoder = QStringLiteral("libvorbis");
+        result = Commands::convert(info, s);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        VERIFY_RUN(result.args, "-c:a libvorbis -q:a:0");
+        QVERIFY(!result.args.contains(QStringLiteral("-b:a:0")));
+        s.audioEncoder = QStringLiteral("flac");
+        result = Commands::convert(info, s);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        VERIFY_RUN(result.args, "-c:a flac");
+        QVERIFY(!result.args.join(QLatin1Char(' ')).contains(QLatin1String("-b:a")));
+
+        // Copying keeps the source's video as it is, rate and all.
+        s.videoEncoder = QStringLiteral("copy");
+        result = Commands::convert(info, s);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(valueOf(result.args, "-b:v"), QString());
     }
 
     void awkwardFileName()

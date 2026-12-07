@@ -131,6 +131,7 @@ private slots:
     void oddDimensions();
     void trimmedFileHasExactLength();
     void convertOptions();
+    void bitrateSameAsSource();
     void subtitlesFollowTheContainer();
     void audioOnlySources();
     void gifVariants_data();
@@ -1202,6 +1203,46 @@ void TestEngine::convertOptions()
     made = convert(hd, [](ConvertSettings& s) { s.stripMetadata = true; });
     QVERIFY(made.valid);
     QVERIFY(probeValue(made.path, {"-show_entries", "format_tags=title"}).isEmpty());
+}
+
+void TestEngine::bitrateSameAsSource()
+{
+    // An MP4 states each track's rate: 1500 kb/s of video, 96 of audio.
+    const QString source = m_dir.filePath(QStringLiteral("rated.mp4"));
+    QVERIFY(ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=6", "-f", "lavfi", "-i", "sine=f=440:d=6",
+                    "-c:v", "libx264", "-preset", "veryfast", "-b:v", "1500k", "-c:a", "aac", "-b:a", "96k", source}));
+    const MediaInfo info = probe(source);
+    const int videoKbps = int((info.primaryVideo()->bitRate + 500) / 1000);
+    const int audioKbps = int((info.primaryAudio()->bitRate + 500) / 1000);
+    QVERIFY2(videoKbps > 1000 && audioKbps > 60, qPrintable(QStringLiteral("%1 / %2").arg(videoKbps).arg(audioKbps)));
+
+    ConvertSettings settings;
+    settings.container = QStringLiteral("mkv");
+    settings.constantQuality = false;
+    settings.videoBitrateKbps = 0;
+    settings.audioBitrateKbps = 0;
+    settings.videoOption = QStringLiteral("veryfast");
+    const CommandResult result = Commands::convert(info, settings);
+    QVERIFY2(result.ok(), qPrintable(result.error));
+    const QString command = result.args.join(QLatin1Char(' '));
+    QVERIFY2(command.contains(QStringLiteral("-b:v %1k").arg(videoKbps)), qPrintable(command));
+    QVERIFY2(command.contains(QStringLiteral("-b:a:0 %1k").arg(audioKbps)), qPrintable(command));
+    QVERIFY2(result.notes.isEmpty(), qPrintable(result.notes.join(QLatin1Char('\n'))));
+
+    const Job job = run(makeJob(result, source, out(QStringLiteral("rated-same.mkv"))));
+    QVERIFY2(job.state == Job::State::Done, qPrintable(job.error));
+    // The same rates make a file of about the same size.
+    const double ratio = double(QFileInfo(job.outputPath).size()) / double(QFileInfo(source).size());
+    QVERIFY2(ratio > 0.7 && ratio < 1.4, qPrintable(QString::number(ratio)));
+
+    // FFmpeg's own Matroska files state no rate per track: it is estimated from the whole file.
+    const MediaInfo mkv = probe(m_main);
+    QCOMPARE(mkv.primaryVideo()->bitRate, 0);
+    const CommandResult estimated = Commands::convert(mkv, settings);
+    QVERIFY2(estimated.ok(), qPrintable(estimated.error));
+    QVERIFY(estimated.notes.join(QLatin1Char(' ')).contains(QLatin1String("estimated")));
+    const Job second = run(makeJob(estimated, m_main, out(QStringLiteral("main-same.mkv"))));
+    QVERIFY2(second.state == Job::State::Done, qPrintable(second.error));
 }
 
 void TestEngine::subtitlesFollowTheContainer()

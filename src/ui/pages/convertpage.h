@@ -85,6 +85,7 @@ private:
     QSlider* m_quality = nullptr;
     QLabel* m_qualityValue = nullptr;
     QSpinBox* m_bitrate = nullptr;
+    QCheckBox* m_bitrateSource = nullptr;
     QLabel* m_optionLabel = nullptr;
     QComboBox* m_option = nullptr;
     QComboBox* m_resolution = nullptr;

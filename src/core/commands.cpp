@@ -6,6 +6,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -330,6 +331,62 @@ QStringList audioEncodeArgs(const AudioEncoderDef& def, int bitrateKbps)
     return args;
 }
 
+int kbpsOf(qint64 bitsPerSecond)
+{
+    return bitsPerSecond > 0 ? int((bitsPerSecond + 500) / 1000) : 0;
+}
+
+// The video's bitrate in kb/s, for "same as source". Matroska files made by
+// FFmpeg don't store one per stream: it is then the whole file's rate less the
+// audio tracks that state theirs, and `estimated` is set. 0 if nothing is known.
+int sourceVideoKbps(const MediaInfo& input, const StreamInfo& video, bool* estimated)
+{
+    *estimated = false;
+    if (video.bitRate > 0)
+        return kbpsOf(video.bitRate);
+    qint64 total = input.bitRate;
+    if (total <= 0 && input.size > 0 && input.duration > 0)
+        total = qint64(double(input.size) * 8 / input.duration);
+    for (const StreamInfo& stream : input.streams) {
+        if (stream.type == StreamInfo::Type::Audio)
+            total -= stream.bitRate;
+    }
+    if (total <= 0)
+        return 0;
+    *estimated = true;
+    return kbpsOf(total);
+}
+
+// Encodes each track at its own bitrate ("same as source"), kept within the
+// bitrates the encoder offers: a lossless source is far above any of them.
+QStringList sameAudioBitrateArgs(const AudioEncoderDef& def, const QList<StreamInfo>& tracks, QStringList& notes)
+{
+    QStringList args{"-c:a", def.id};
+    if (def.bitrates.isEmpty())
+        return args;
+    const int lowest = *std::min_element(def.bitrates.begin(), def.bitrates.end());
+    const int highest = *std::max_element(def.bitrates.begin(), def.bitrates.end());
+    for (int i = 0; i < tracks.size(); ++i) {
+        const QString which = tracks.size() > 1 ? QStringLiteral("Audio track %1").arg(i + 1)
+                                                : QStringLiteral("The audio");
+        const int source = kbpsOf(tracks.at(i).bitRate);
+        int kbps = qBound(lowest, source, highest);
+        if (source <= 0) {
+            kbps = def.defaultBitrate;
+            notes << QStringLiteral("%1 doesn't state its bitrate, so it is encoded at %2 kb/s").arg(which).arg(kbps);
+        } else if (kbps != source) {
+            notes << QStringLiteral("%1 is %2 kb/s, outside what %3 offers, so it is encoded at %4 kb/s")
+                         .arg(which).arg(source).arg(def.label).arg(kbps);
+        }
+        const QString stream = QStringLiteral(":%1").arg(i);
+        if (def.id == QLatin1String("libvorbis"))
+            args << QStringLiteral("-q:a") + stream << QString::number(vorbisQuality(kbps));
+        else
+            args << QStringLiteral("-b:a") + stream << QStringLiteral("%1k").arg(kbps);
+    }
+    return args;
+}
+
 // Where the file's main stream of this type sits (cover art doesn't count), or -1.
 int mainStreamPosition(const MediaInfo& info, StreamInfo::Type type)
 {
@@ -488,6 +545,17 @@ CommandResult convert(const MediaInfo& input, const ConvertSettings& settings, c
             params.constantQuality = settings.constantQuality;
             params.quality = settings.videoQuality;
             params.bitrateKbps = settings.videoBitrateKbps;
+            if (!settings.constantQuality && def->hasBitrateMode && settings.videoBitrateKbps <= 0) {
+                bool estimated = false;
+                params.bitrateKbps = sourceVideoKbps(input, *video, &estimated);
+                if (params.bitrateKbps <= 0)
+                    return fail(QStringLiteral("This file doesn't state its bitrate, so \"same as source\" can't be "
+                                               "used. Choose a bitrate instead"));
+                if (estimated)
+                    result.notes << QStringLiteral("The video's bitrate isn't stored on its own, so %1 kb/s is "
+                                                   "estimated from the whole file's")
+                                        .arg(params.bitrateKbps);
+            }
             params.option = settings.videoOption;
             params.bitDepth = settings.bitDepth;
             // Hardware uploads need an explicit format, so resolve "same as source".
@@ -549,7 +617,10 @@ CommandResult convert(const MediaInfo& input, const ConvertSettings& settings, c
                 return fail(QStringLiteral("%1 can't hold %2 audio")
                                 .arg(container->label, Codecs::friendlyName(def->codec)));
             }
-            audioArgs << audioEncodeArgs(*def, settings.audioBitrateKbps);
+            if (settings.audioBitrateKbps <= 0 && !def->lossless)
+                audioArgs << sameAudioBitrateArgs(*def, mapped, result.notes);
+            else
+                audioArgs << audioEncodeArgs(*def, settings.audioBitrateKbps);
             if (settings.audioChannels > 0)
                 audioArgs << "-ac" << QString::number(settings.audioChannels);
             else

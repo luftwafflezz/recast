@@ -284,6 +284,8 @@ MediaInfo MediaInfo::fromJson(const QByteArray& json, const QString& path)
         stream.isDefault = disposition.value(QLatin1String("default")).toInt() != 0;
         stream.attachedPicture = disposition.value(QLatin1String("attached_pic")).toInt() != 0;
         stream.bitRate = object.value(QLatin1String("bit_rate")).toString().toLongLong();
+        if (stream.bitRate <= 0)   // Matroska files made by mkvmerge state it in a tag instead
+            stream.bitRate = tagValue(tags, QStringLiteral("BPS")).toLongLong();
         stream.duration = object.value(QLatin1String("duration")).toString().toDouble();
         if (stream.duration <= 0)
             stream.duration = parseTagDuration(tagValue(tags, QStringLiteral("DURATION")));

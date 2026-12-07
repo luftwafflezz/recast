@@ -11,7 +11,7 @@ struct ConvertSettings {
     QString videoEncoder = QStringLiteral("libx264");   // encoder id, or "copy"
     bool constantQuality = true;
     int videoQuality = 23;
-    int videoBitrateKbps = 4000;
+    int videoBitrateKbps = 4000;                        // 0 = same as source
     QString videoOption = QStringLiteral("medium");     // speed preset / profile
     int maxHeight = 0;                                  // 0 = keep, else 2160, 1080, 720...
     QString frameRate;                                  // empty = keep, else "30" or "30000/1001"
@@ -19,7 +19,7 @@ struct ConvertSettings {
 
     // Audio
     QString audioEncoder = QStringLiteral("aac");       // encoder id, "copy" or "none"
-    int audioBitrateKbps = 160;
+    int audioBitrateKbps = 160;                         // 0 = same as source (per track)
     int audioChannels = 0;                              // 0 = keep
     int audioSampleRate = 0;                            // 0 = keep
     bool allAudioTracks = false;

@@ -38,6 +38,11 @@ A few details that are easy to miss:
   choice on the Subtitles page: Western, Central European, Cyrillic, Greek, Turkish, Hebrew,
   Arabic, Baltic, Vietnamese, Japanese, Chinese or Korean. The preview uses it, so you can see
   which one is right.
+- **Same as source bitrate**: in bitrate mode, Convert can use each file's own video bitrate, and
+  each audio track can keep its own bitrate (within what the audio codec offers; a lossless track
+  gets the codec's highest). Matroska files made by FFmpeg don't store a video bitrate, so it is
+  estimated from the whole file's, and the page says so. Moving to a more efficient codec (H.264
+  to HEVC or AV1) at the same bitrate makes a bigger file than it needs.
 - **Large folders**: adding hundreds or thousands of files to Convert or Extract Audio keeps the
   window responsive. Reading them takes about as long as `ffprobe` itself.
 - If FFmpeg was missing when files were added, they are read again by themselves once it is found.
@@ -80,14 +85,14 @@ To install system-wide (program, menu entry and icon): `sudo cmake --install bui
 ctest --test-dir build --output-on-failure
 ```
 
-- `units` (244 tests): the command builders, parsers and naming rules. Needs no FFmpeg.
-- `engine` (120 tests): runs the real FFmpeg. Covers every preset, every hardware encoder that works
+- `units` (246 tests): the command builders, parsers and naming rules. Needs no FFmpeg.
+- `engine` (121 tests): runs the real FFmpeg. Covers every preset, every hardware encoder that works
   on the machine, each tool's options, Blu-ray and DVD picture subtitles (written by the test
   itself), awkward file names, and the safety and failure paths described below.
 - `widgets` (26 tests): each shared widget, the queue panel and the dialogs on their own, driven
   with mouse and keyboard events, including readable hint colors, whole-line text boxes and
   Alt+letter shortcuts.
-- `ui` (33 tests): drives every page the way a user would, headless, and checks the files produced,
+- `ui` (34 tests): drives every page the way a user would, headless, and checks the files produced,
   the Tab order and the shortcuts. One test adds 300 files to a page and fails if the window stops
   responding for a second.
 

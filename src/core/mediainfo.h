@@ -19,7 +19,7 @@ struct StreamInfo {
     bool isDefault = false;
     bool attachedPicture = false;   // cover art rather than real video
     double duration = 0;
-    qint64 bitRate = 0;
+    qint64 bitRate = 0;             // bits per second; 0 when the file doesn't say
 
     // Video
     int width = 0;

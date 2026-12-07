@@ -118,7 +118,8 @@ ConvertPage::ConvertPage(const AppContext& context, QWidget* parent)
     // was created after the pages it switches.
     const QList<QWidget*> tabOrder = {
         m_files, m_preset, m_presetButton, m_container, m_tabs, m_tabs->tabBar(),
-        m_videoEncoder, m_qualityMode, m_quality, m_bitrateMode, m_bitrate, m_option, m_resolution, m_frameRate,
+        m_videoEncoder, m_qualityMode, m_quality, m_bitrateMode, m_bitrate, m_bitrateSource, m_option, m_resolution,
+        m_frameRate,
         m_bitDepth,
         m_audioEncoder, m_audioBitrate, m_channels, m_sampleRate, m_tracks,
         m_keepSubtitles,
@@ -207,6 +208,10 @@ QWidget* ConvertPage::buildSettingsPanel()
     m_bitrate->setRange(100, 200000);
     m_bitrate->setSingleStep(250);
     m_bitrate->setSuffix(tr(" kb/s"));
+    m_bitrateSource = new QCheckBox(tr("Same as source"), videoTab);
+    m_bitrateSource->setObjectName(QStringLiteral("bitrateSourceCheck"));
+    m_bitrateSource->setToolTip(tr("Use each file's own video bitrate. A more efficient codec (H.264 to HEVC or AV1) "
+                                   "needs less for the same quality, so this gives a bigger file than it needs."));
 
     m_option = new QComboBox(videoTab);
     m_option->setObjectName(QStringLiteral("encoderOptionCombo"));
@@ -243,7 +248,7 @@ QWidget* ConvertPage::buildSettingsPanel()
 
     m_videoForm->addRow(tr("&Codec:"), m_videoEncoder);
     m_videoForm->addRow(m_qualityMode, row({m_quality, m_qualityValue}, m_quality));
-    m_videoForm->addRow(m_bitrateMode, row({m_bitrate}));
+    m_videoForm->addRow(m_bitrateMode, row({m_bitrate, m_bitrateSource}));
     m_videoForm->addRow(m_optionLabel, m_option);
     m_videoForm->addRow(tr("&Resolution:"), m_resolution);
     m_videoForm->addRow(tr("Frame r&ate:"), m_frameRate);
@@ -345,7 +350,7 @@ QWidget* ConvertPage::buildSettingsPanel()
                              m_sampleRate, m_tracks})
         connect(combo, &QComboBox::activated, this, &ConvertPage::onSimpleEdited);
     for (QAbstractButton* button : std::initializer_list<QAbstractButton*>{
-             m_qualityMode, m_bitrateMode, m_keepSubtitles, m_trimStart, m_trimEnd, m_stripMetadata})
+             m_qualityMode, m_bitrateMode, m_bitrateSource, m_keepSubtitles, m_trimStart, m_trimEnd, m_stripMetadata})
         connect(button, &QAbstractButton::toggled, this, &ConvertPage::onSimpleEdited);
     connect(m_quality, &QSlider::valueChanged, this, &ConvertPage::onSimpleEdited);
     connect(m_bitrate, &QSpinBox::valueChanged, this, &ConvertPage::onSimpleEdited);
@@ -516,7 +521,10 @@ void ConvertPage::populate()
         m_quality->setRange(video->qMin, video->qMax);
         m_quality->setValue(s.videoQuality);
     }
-    m_bitrate->setValue(s.videoBitrateKbps);
+    // 0 means "same as source": the box keeps the last bitrate typed, for unticking.
+    m_bitrateSource->setChecked(s.videoBitrateKbps <= 0);
+    if (s.videoBitrateKbps > 0)
+        m_bitrate->setValue(s.videoBitrateKbps);
     (s.constantQuality ? m_qualityMode : m_bitrateMode)->setChecked(true);
     selectData(m_resolution, s.maxHeight);
     selectData(m_frameRate, s.frameRate);
@@ -539,6 +547,7 @@ void ConvertPage::populate()
     const AudioEncoderDef* audio = Codecs::audioEncoder(s.audioEncoder);
     m_audioBitrate->clear();
     if (audio && !audio->lossless) {
+        m_audioBitrate->addItem(tr("Same as source"), 0);
         for (const int kbps : audio->bitrates)
             m_audioBitrate->addItem((audio->approximateBitrate() ? tr("About %1 kb/s") : tr("%1 kb/s")).arg(kbps), kbps);
         int index = m_audioBitrate->findData(s.audioBitrateKbps);
@@ -583,7 +592,8 @@ void ConvertPage::refreshDependents()
     m_qualityValue->setEnabled(hasQuality && s.constantQuality);
     m_qualityValue->setText(hasQuality ? video->qualityName + QLatin1Char(' ') + QString::number(s.videoQuality)
                                        : QStringLiteral("–"));
-    m_bitrate->setEnabled(hasBitrate && !s.constantQuality);
+    m_bitrateSource->setEnabled(hasBitrate && !s.constantQuality);
+    m_bitrate->setEnabled(hasBitrate && !s.constantQuality && s.videoBitrateKbps > 0);
     m_option->setEnabled(encodingVideo);
     m_resolution->setEnabled(encodingVideo);
     m_frameRate->setEnabled(encodingVideo);
@@ -619,7 +629,7 @@ void ConvertPage::readSimpleWidgets()
     s.constantQuality = !m_bitrateMode->isChecked();
     if (video && video->hasQuality())
         s.videoQuality = m_quality->value();
-    s.videoBitrateKbps = m_bitrate->value();
+    s.videoBitrateKbps = m_bitrateSource->isChecked() ? 0 : m_bitrate->value();
     if (m_option->count() > 0)
         s.videoOption = m_option->currentData().toString();
     s.maxHeight = m_resolution->currentData().toInt();
@@ -687,7 +697,7 @@ void ConvertPage::onAudioEncoderChanged()
     readSimpleWidgets();
     m_settings.audioEncoder = m_audioEncoder->currentData().toString();
     if (const AudioEncoderDef* def = Codecs::audioEncoder(m_settings.audioEncoder)) {
-        if (!def->lossless && !def->bitrates.contains(m_settings.audioBitrateKbps))
+        if (!def->lossless && m_settings.audioBitrateKbps != 0 && !def->bitrates.contains(m_settings.audioBitrateKbps))
             m_settings.audioBitrateKbps = def->defaultBitrate;
     }
     m_settings.normalize();

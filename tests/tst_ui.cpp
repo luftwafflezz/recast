@@ -28,6 +28,7 @@
 #include "pgswriter.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -171,6 +172,7 @@ private slots:
     void convertFile();
     void convertRejectsImpossibleCombination();
     void convertSettingsPanel();
+    void convertBitrateSameAsSource();
     void trimFile();
     void makeGif();
     void extractAudio();
@@ -1375,6 +1377,64 @@ void TestUi::preferenceChangeRefreshesPlannedNames()
     convertPage->setOutputFolder(m_outDir);
 }
 
+void TestUi::convertBitrateSameAsSource()
+{
+    auto* page = showPage<ConvertPage>();
+    QVERIFY(page);
+    page->fileList()->clearFiles();
+    page->setSettings(ConvertSettings());
+    const auto restore = qScopeGuard([page] {
+        page->fileList()->clearFiles();
+        page->setSettings(ConvertSettings());
+    });
+    auto* bitrateMode = page->findChild<QRadioButton*>(QStringLiteral("bitrateModeRadio"));
+    auto* bitrate = page->findChild<QSpinBox*>(QStringLiteral("bitrateSpin"));
+    auto* same = page->findChild<QCheckBox*>(QStringLiteral("bitrateSourceCheck"));
+    auto* audioBitrate = page->findChild<QComboBox*>(QStringLiteral("audioBitrateCombo"));
+    auto* audio = page->findChild<QComboBox*>(QStringLiteral("audioEncoderCombo"));
+    QVERIFY(bitrateMode && bitrate && same && audioBitrate && audio);
+
+    // Only bitrate mode has a bitrate to copy.
+    QVERIFY(!same->isEnabled());
+    bitrateMode->setChecked(true);
+    QVERIFY(same->isEnabled());
+    QVERIFY(bitrate->isEnabled());
+    bitrate->setValue(3000);
+    QCOMPARE(page->settings().videoBitrateKbps, 3000);
+
+    same->setChecked(true);
+    QCOMPARE(page->settings().videoBitrateKbps, 0);
+    QVERIFY(!bitrate->isEnabled());
+    // Unticked, the bitrate typed before comes back.
+    same->setChecked(false);
+    QCOMPARE(page->settings().videoBitrateKbps, 3000);
+    QVERIFY(bitrate->isEnabled());
+    same->setChecked(true);
+
+    // Audio offers it first, and keeps it when the codec changes.
+    QCOMPARE(audioBitrate->itemText(0), QStringLiteral("Same as source"));
+    choose(audioBitrate, 0);
+    QCOMPARE(page->settings().audioBitrateKbps, 0);
+    choose(audio, QStringLiteral("libmp3lame"));
+    QCOMPARE(page->settings().audioBitrateKbps, 0);
+    QCOMPARE(audioBitrate->currentData().toInt(), 0);
+
+    // Saved and loaded again, as a preset would be.
+    const ConvertSettings chosen = page->settings();
+    page->setSettings(ConvertSettings());
+    QVERIFY(!same->isChecked());
+    page->setSettings(ConvertSettings::fromJson(chosen.toJson()));
+    QVERIFY(same->isChecked());
+    QCOMPARE(audioBitrate->currentData().toInt(), 0);
+
+    // With a file listed, the command carries that file's rates.
+    page->addFiles({m_main});
+    QTRY_VERIFY_WITH_TIMEOUT(page->primaryButton()->isEnabled(), kProbeTimeoutMs);
+    const QString command = page->commandPreview()->command();
+    QVERIFY2(QRegularExpression(QStringLiteral("-b:v \\d+k")).match(command).hasMatch(), qPrintable(command));
+    QVERIFY2(command.contains(QLatin1String("-c:a libmp3lame -b:a:0")), qPrintable(command));
+}
+
 void TestUi::convertOffersTenBitOnlyIfItWorks()
 {
     AppSettings* settings = m_services->context().settings;
@@ -1845,7 +1905,7 @@ void TestUi::convertSettingsTabOrder()
     page->findChild<QRadioButton*>(QStringLiteral("bitrateModeRadio"))->setChecked(true);
     // Tab enters a group of radio buttons once; which one Qt picks does not matter here.
     const QString bitrateStops = panelStops();
-    QVERIFY2(QRegularExpression(QStringLiteral("^videoEncoderCombo (quality|bitrate)ModeRadio bitrateSpin "
+    QVERIFY2(QRegularExpression(QStringLiteral("^videoEncoderCombo (quality|bitrate)ModeRadio bitrateSpin bitrateSourceCheck "
                                                "encoderOptionCombo resolutionCombo frameRateCombo bitDepthCombo$"))
                  .match(bitrateStops).hasMatch(),
              qPrintable(bitrateStops));
